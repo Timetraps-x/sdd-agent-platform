@@ -44,7 +44,7 @@ Phase 2.11 是 Phase 2 进入 Phase 3 前的 release hardening 小阶段。目�
 
 ## 验收标准
 
-- `sdd artifact template artifacts/review-T001.md --task T001 --agent reviewer` 输出自引用合法 artifact。
+- `sdd artifact template artifacts/review-T001.md --task T001 --agent reviewer --run <run_id> --write` 写入 self path 合法的 canonical evidence artifact。
 - Validator artifact template 包含任务 Acceptance 原文。
 - `sdd artifact validate` 对无效 artifact 输出可执行修复建议。
 - `sdd verify` 在 validator artifact 包含 exact Acceptance mapping 时可通过，缺失 exact text 时仍 deterministic block。

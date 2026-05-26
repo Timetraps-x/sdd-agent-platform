@@ -28,7 +28,7 @@ export async function handleTasksCommand(projectRoot: string, command: string | 
   if (subcommand === 'list') {
     const model = await parseSddBranch(projectRoot, await readResolvedBranch(projectRoot, rest));
     return {
-      exitCode: model.gaps.some((gap) => gap.severity === 'blocking') ? 1 : 0,
+      exitCode: 0,
       output: renderTaskList(model)
     };
   }
@@ -51,7 +51,7 @@ export async function handleTasksCommand(projectRoot: string, command: string | 
     }
     const json = wantsJson(rest);
     return {
-      exitCode: result.task === null || result.gaps.some((gap) => gap.severity === 'blocking') ? 1 : 0,
+      exitCode: result.task === null ? 1 : 0,
       output: json ? jsonOutput(result, rest) : renderTaskInspect(result.task, result.gaps)
     };
   }
@@ -73,7 +73,7 @@ export async function handleTasksCommand(projectRoot: string, command: string | 
       approved: rest.includes('--approved'),
     });
     return {
-      exitCode: decision.blockedReason ? 1 : 0,
+      exitCode: 0,
       output: wantsJson(rest) ? jsonOutput(decision, rest) : renderAgentRouterDecision(decision)
     };
   }
@@ -81,7 +81,7 @@ export async function handleTasksCommand(projectRoot: string, command: string | 
   if (subcommand === 'gaps') {
     const model = await parseSddBranch(projectRoot, await readResolvedBranch(projectRoot, rest));
     return {
-      exitCode: model.gaps.some((gap) => gap.severity === 'blocking') ? 1 : 0,
+      exitCode: 0,
       output: renderTaskGapReport(model)
     };
   }

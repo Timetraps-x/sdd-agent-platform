@@ -17,6 +17,26 @@ export function phase63ProjectRuntimeConfig(): string {
       source_ref: docs/external/frontend-agent-manifest.yml
       reuse_decision: adapt_via_host_adapter
       quarantine_required: true
+      quarantine_status: quarantined
+      permission_model:
+        - project-scoped read/search only before quarantine pass
+        - no direct prompt import
+      provenance_requirements:
+        - project manifest path
+        - source attribution
+        - quarantine scan result
+      host_compatibility:
+        - claude-code:future_adapter
+        - host-neutral:future_adapter
+      allowed_evidence_types:
+        - candidate_evidence
+        - external_reference
+      forbidden_authority:
+        - lifecycle gate authority
+        - stage completion decision
+        - sync-back apply decision
+        - ship readiness pass
+        - permission escalation
       allowed_use: declarative taxonomy and capability mapping only
       attribution: project frontend manifest
       rationale: project-provided agent metadata for validated contracts only
@@ -94,6 +114,7 @@ export function phase63InvalidProjectRuntimeConfig(): string {
       source_ref: docs/external/unsafe-agent-pack.yml
       reuse_decision: reuse_direct
       quarantine_required: true
+      quarantine_status: not_required
       allowed_use: direct execution and prompt import
       attribution: ""
       rationale: lifecycle authority request

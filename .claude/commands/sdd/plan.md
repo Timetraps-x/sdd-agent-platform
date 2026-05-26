@@ -6,10 +6,10 @@ sdd_tool: claude-code
 sdd_artifact_kind: command
 sdd_artifact_id: sdd-plan
 sdd_source: sdd-agent-platform
-sdd_hash: sha256:ac2607b3058e141993fb89c9a4bb25cec75edcd97de2986fcba66632e2a45e46
+sdd_hash: sha256:b204f851fdbe2109fdaf0af619bc024ba118f83790bbaee58de8d06ce114ea4a
 ---
 
-Refine the existing SDD plan document as a deliverable technical solution, not a lightweight approach summary. Include based_on_spec_hash from status so later /sdd:spec revisions can mark this plan stale. Agent visibility: scout/planner/spec-reviewer may participate; evidence lands in plan or review artifacts.
+Refine the existing SDD plan document as a deliverable technical solution, not a lightweight approach summary. Include based_on_spec_hash from status so later spec-stage revisions can mark this plan stale. Agent visibility: scout/planner/spec-reviewer may participate; evidence lands in plan or review artifacts.
 
 Run:
 

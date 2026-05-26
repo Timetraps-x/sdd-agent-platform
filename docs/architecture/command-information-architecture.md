@@ -1,15 +1,13 @@
-# SDD command 信息架构评估
+# SDD command 信息架构
 
 ## 背景
 
-当前 `sdd` CLI 已从 Phase 1/2 的 SDD 主工作流入口，扩展到 Phase 3 的平台 runtime、执行器、治理、队列、索引、worktree、worker adapter 等内部能力入口。
+`sdd` CLI 同时承载用户主路径、AI 入口投影、runtime 诊断和平台调试能力。本文记录当前命令分层，避免所有 command 以同等权重暴露给普通用户。
 
-这说明平台能力在增长，但也带来一个产品层问题：**所有 command 都有存在价值，不代表都应该作为同等用户入口暴露**。
-
-本文评估两类入口：
+本文区分两类入口：
 
 1. Shell CLI：例如 `sdd init`、`sdd status`、`sdd do task`。
-2. AI 工具入口 / slash command：当前 Claude Code 投影为 `.claude/skills/sdd/SKILL.md` 根 skill 和 `.claude/commands/sdd/*.md` 子 command；主生命周期形态是 `/sdd`、`/sdd:spec`、`/sdd:plan`、`/sdd:tasks`、`/sdd:do`、`/sdd:test`、`/sdd:sync-back`、`/sdd:ship`，诊断入口是 `/sdd:doctor`。低层 `sdd verify task`、`sdd verifies`、`sdd update`、`sdd instructions` 保留为 CLI/core 能力，不再投影成默认 slash 入口。
+2. AI 工具入口 / slash command：当前 Claude Code 投影为 `.claude/skills/sdd/SKILL.md` 根 skill 和 `.claude/commands/sdd/*.md` 子 command；正常投影命令入口是 `spec`、`plan`、`tasks`、`do`、`test`、`ship`、`doctor`。`sync-back` 保留为诊断/恢复/replay/兼容入口；低层 `sdd verify task`、`sdd verifies`、`sdd init`、`sdd update`、`sdd instructions`、`run-task`、`verify-task` 保留为 CLI/core 或 instruction action，不再投影成默认 slash 入口。
 
 ## 结论
 
@@ -36,7 +34,7 @@
 
 ### 用户主路径 command
 
-这些 command 是 SDD 平台的日常用户路径，应保留为一等入口。
+这些 command 是 SDD 平台的日常用户路径，应保留为一等入口；低层 verify/sync-back 能力保留为诊断/恢复/兼容，不进入普通 happy path。
 
 ```text
 sdd --version
@@ -62,8 +60,9 @@ sdd artifact validate
 
 sdd do task
 sdd test task
-sdd sync-back inspect
-sdd sync-back apply
+sdd test batch
+sdd test wave
+sdd ship
 ```
 
 职责边界：
@@ -80,8 +79,8 @@ sdd sync-back apply
 | `sdd run *` | 管理执行证据 | 创建、查看、归档 run |
 | `sdd artifact template/validate` | 标准化 evidence | 生成和校验 agent result artifact |
 | `sdd do task` | 执行单个任务 | ingestion-aware task workflow |
-| `sdd test task` | 测试 + 证据判断 | 执行验证命令、收集 evidence、评估 acceptance coverage，作为主运行时门禁 |
-| `sdd sync-back *` | 写回任务状态 | `/sdd:test` PASS 后 inspect，再按 policy apply |
+| `sdd test task / batch / wave` | 测试 + 证据判断 | 按 task/batch/wave 验证边界执行验证命令、收集 evidence、评估 acceptance coverage，作为主运行时门禁 |
+| `sdd verifies *` / `sdd verify task` / `sdd sync-back *` | 诊断/恢复/兼容 | verify contract 检查、旧 run replay、projection repair、compatibility apply；不作为 test PASS 后的普通路径 |
 
 ### 高级执行 command
 
@@ -243,21 +242,21 @@ platform = what can this runtime do, under which contracts and policy
 workflow = what should I do next for this project/task
 ```
 
-## `sdd init`、`/sdd` 与 `/sdd:spec` 的边界
+## `sdd init`、`/sdd` 与 spec 入口的边界
 
 ### 名称说明
 
-`sdd init` 是 shell CLI 的项目级接入命令；`/sdd` 是 Claude Code 的 SDD 根 skill 投影；`/sdd:spec` 是 workflow/spec partition 入口。
+`sdd init` 是 shell CLI 的项目级接入命令；`/sdd` 是 Claude Code 的 SDD 根 skill 投影；当前投影的 spec 入口是 workflow/spec partition 入口。
 
 当前代码里对应的是：
 
 ```text
 root skill artifact id: sdd
 root projected path: .claude/skills/sdd/SKILL.md
-workflow command projected paths: .claude/commands/sdd/spec.md, plan.md, tasks.md, do.md, test.md, sync-back.md, ship.md
-diagnostic command projected path: .claude/commands/sdd/doctor.md
+workflow command projected paths: .claude/commands/sdd/spec.md, plan.md, tasks.md, do.md, test.md, ship.md
+diagnostic command projected paths: .claude/commands/sdd/doctor.md and compatibility sync-back.md
 ```
-low-level verify contract CLI: sdd verifies inspect|write|format, consumed by /sdd:test rather than projected as /sdd:verifies
+low-level verify contract CLI: sdd verifies inspect|write|format, consumed by `sdd test task` rather than projected as a slash verifies entry
 maintenance/helper CLI only: sdd update, sdd instructions <action>
 
 在 Claude Code 中，常用入口是：
@@ -269,13 +268,13 @@ maintenance/helper CLI only: sdd update, sdd instructions <action>
 /sdd:tasks
 /sdd:do
 /sdd:test
-/sdd:sync-back
+# /sdd:sync-back is diagnostic/recovery/replay only, not a normal happy-path step
 /sdd:ship
 ```
 
 ### `sdd init`
 
-`sdd init` 是真正执行项目级初始化的 CLI 命令。它负责把一个仓库接入 SDD，不负责在日常 workflow 中切换或创建分支分区；workflow partition 入口是 `/sdd:spec`。
+`sdd init` 是真正执行项目级初始化的 CLI 命令。它负责把一个仓库接入 SDD，不负责在日常 workflow 中切换或创建分支分区；workflow partition 入口是 spec 阶段。
 
 入口行为：
 
@@ -295,7 +294,7 @@ sdd init [--force] [--ai auto|claude-code|none] [--scaffold-docs] [--no-scaffold
 重要规则：
 
 - `sdd init` 默认是项目级接入；不同 Git branch 不需要重复 init。
-- starter semantic docs 是 scaffold 行为，不是 workflow branch 入口；常规分区文档由 `/sdd:spec` 创建/细化。
+- starter semantic docs 是 scaffold 行为，不是 workflow branch 入口；常规分区文档由 spec 阶段创建/细化。
 - 传 `--scaffold-docs` 时创建 starter docs；传 `--no-scaffold-docs` 时显式跳过 starter docs。
 - 已存在的 semantic docs 默认保留。
 - 只有显式 `--force` 才覆盖已有 semantic docs。
@@ -305,17 +304,17 @@ sdd init [--force] [--ai auto|claude-code|none] [--scaffold-docs] [--no-scaffold
 源码边界：
 
 - CLI 解析 `sdd init` 后调用 `initProject(...)`。
-- `initProject(...)` 负责 `.sdd`、runs、project config、可选 starter docs、AI entries；分支/分区 workflow 由 spec/plan/tasks/do/test/sync-back/status 命令链处理，`verify` 只保留为兼容诊断。
+- `initProject(...)` 负责 `.sdd`、runs、project config、可选 starter docs、AI entries；分支/分区 workflow 由 spec/plan/tasks/do/test/status/ship 主路径处理，sync-back 仅保留为显式诊断/恢复/replay/兼容入口，`verify` 只保留为兼容诊断。
 
-### `/sdd` 与 `/sdd:spec`
+### `/sdd` 与 spec 入口
 
 `/sdd` 是 AI 操作者根入口，是一个薄 skill / intent router。它本身不承载 workflow 状态逻辑，而是要求 Claude Code 先运行 `sdd status`，必要时运行 `sdd instructions overview --json`，再按 CLI/core 的 recommended command 继续。
 
-`/sdd:spec` 是 workflow partition 入口：
+当前投影的 spec 入口是 workflow partition 入口：
 
 - 不传 `--branch` 时，CLI/core 从当前 Git branch 解析 partition。
 - 传 `--branch <branch>` 时，只解析/创建指定 partition，不要求重复 init。
-- 后续 `/sdd:plan`、`/sdd:tasks`、`/sdd:do`、`/sdd:test`、`/sdd:sync-back` 继续使用已解析的 partition/task 语义；`sdd verify task` 仅作为低层 CLI 兼容诊断或旧 run replay；`/sdd:ship` 使用目标 branch/partition 做上线前检查，但不执行 publish/push/tag。
+- 后续 plan、tasks、do、test 继续使用已解析的 partition/task 语义；`sdd verifies *`、`sdd verify task` 和 `sdd sync-back *` 仅作为低层 CLI 兼容诊断或旧 run replay；ship 使用目标 branch/partition 做上线前检查，但不执行 publish/push/tag。
 
 这些 AI 入口不应该：
 
@@ -328,10 +327,10 @@ sdd init [--force] [--ai auto|claude-code|none] [--scaffold-docs] [--no-scaffold
 
 ```text
 /sdd            = AI 操作说明 / 根 skill 投影 / thin intent router
-/sdd:spec       = workflow partition 入口投影
-/sdd:test       = 验证命令执行 + acceptance evidence judgment 主门禁
-/sdd:sync-back  = verified task completion 写回入口投影
-/sdd:ship       = 上线前 release-readiness / dry-run 入口投影
+spec entry      = workflow partition 入口投影
+test entry      = 验证命令执行 + acceptance evidence judgment 主门禁
+sync-back entry = 诊断/恢复/replay/兼容入口，不是 verified task completion happy path
+ship entry      = 上线前 release-readiness / dry-run 入口投影
 sdd init        = source of truth / 项目级初始化执行器 / state writer
 ```
 
@@ -342,9 +341,9 @@ sdd init        = source of truth / 项目级初始化执行器 / state writer
   -> AI 读取 generated skill contract
   -> AI 运行 sdd status 和 sdd instructions overview --json
   -> CLI/core 返回当前 partition、workflow_status、recommended command
-  -> 若需要进入新 workflow，AI 运行 /sdd:spec 对应的 spec 指令
-  -> 后续 plan/tasks/do/test/sync-back 继续由 CLI/core 状态驱动
-  -> 若用户要求上线，AI 运行 /sdd:ship，先执行 sdd ship --branch <branch> --dry-run 做本地 readiness 检查
+  -> 若需要进入新 workflow，AI 运行 spec 入口对应的指令
+  -> 后续 plan/tasks/do/test/ship 继续由 CLI/core 状态驱动；sync-back 仅在显式诊断/恢复/replay 时使用
+  -> 若用户要求上线，AI 运行 ship 入口，先执行 sdd ship --branch <branch> --dry-run 做本地 readiness 检查
 ```
 
 ### 为什么需要两类入口
@@ -370,9 +369,9 @@ AI skill / slash command 是入口投影。
 |---|---|
 | 人类在终端接入项目 | `sdd init --ai claude-code` |
 | Claude Code 里让 AI 判断下一步 | `/sdd` |
-| 进入或细化某个 workflow partition | `/sdd:spec` |
-| `/sdd:test` PASS 后写回任务完成态 | `/sdd:sync-back` |
-| 上线前 readiness 检查 | `/sdd:ship` / `sdd ship --branch <branch> --dry-run` |
+| 进入或细化某个 workflow partition | `/sdd` 或当前投影的 spec 入口 |
+| `sdd test task` PASS 后进入上线前检查 | `/sdd` 或 `sdd ship --branch <branch> --dry-run` |
+| 上线前 readiness 检查 | `/sdd` 或 `sdd ship --branch <branch> --dry-run` |
 | CI 或脚本初始化 | `sdd init --ai none` 或指定 AI mode |
 | 修复 generated entry drift | CLI `sdd update` |
 | 重新覆盖 starter docs | `sdd init --force`，且必须显式确认风险 |
@@ -389,7 +388,7 @@ AI skill / slash command 是入口投影。
    - Platform/debug commands
 3. README 和 user guide 只展示用户主路径。
 4. 在 AI README 中继续强调：高级能力不是普通用户主路径。
-5. 在 `/sdd` 文案里明确：它是 thin wrapper，source of truth 是 CLI/core；workflow partition 入口是 `/sdd:spec`。
+5. 在 `/sdd` 文案里明确：它是 thin wrapper，source of truth 是 CLI/core；workflow partition 入口是 spec 阶段。
 
 ### 中期
 
@@ -438,7 +437,7 @@ sdd worktree *           -> sdd debug worktree *
 1. 它是用户主路径、advanced execution，还是 debug/platform？
 2. 它是否能通过现有 command 的 `--json` 或 drill-down 满足？
 3. 它的输出是否和 `status`、`doctor`、`run inspect` 重叠？
-4. 它是否会让用户绕过 `do task` / `test task` / `sync-back inspect` 主路径？
+4. 它是否会让用户绕过 `do task` / `test task` / `ship` 主路径，或把 diagnostic sync-back 误导成 happy path？
 5. 它是否应该默认出现在 `sdd --help`？
 
 ## 推荐默认 help 形态
@@ -458,7 +457,7 @@ Default workflow and maintenance commands:
   sdd artifact template|validate [options]
   sdd do task <task_id> [options]
   sdd test task <task_id> [--run <run_id>] [options]
-  sdd sync-back inspect|apply [<run_id>] [options]
+  sdd sync-back inspect|apply [<run_id>] [options]  # diagnostic / recovery / replay only
   sdd verify task <task_id> [--run <run_id>] [options]  # compatibility / diagnostics
 
 Advanced execution commands:
@@ -479,16 +478,16 @@ Platform/debug commands:
   sdd artifact ingest|ingestions [options]
 ```
 
-## Phase 5 Harness Engineering Usage
+## Historical traceability
 
-本文是 Phase 5 SDD Harness Engineering 的输入文档，其中输出质量边界进入 Phase 5.1 `OutputQualityContract`，命令查询边界进入 Phase 5.4 `QueryStatusContract`。
+本节原本作为 Phase 5 Harness Engineering 输入，相关结论已经落入当前 command 分层、`status`/`doctor` 输出边界和 generated entry boundary。现在保留为历史溯源，不再作为当前执行阶段说明。
 
-| 本文结论 | Phase 5 contract / phase | 用途 |
-|---|---|---|
-| 用户主路径 / advanced execution / platform-debug 分层 | Phase 5.4 `QueryStatusContract` | 决定默认可见性、next action 和 drill-down 边界 |
-| `status` / `doctor` / `run inspect` 输出边界 | Phase 5.4 `QueryStatusContract` + Phase 5.1 `OutputQualityContract` | 避免重复输出和命令心智重叠 |
-| `/sdd` 是 thin wrapper，`/sdd:spec` 是 workflow partition 入口，`sdd init` 是项目级 source of truth | Phase 5.1 `ContextResolverContract` + Phase 5.4 managed entry boundary | generated AI entry 不承载核心 workflow brain |
-| debug/platform commands 不应平铺给普通用户 | no-OS/no-runtime guardrail | Phase 5 不把平台调试能力包装成自主执行 OS |
+| 历史结论 | 当前落点 |
+|---|---|
+| 用户主路径 / advanced execution / platform-debug 分层 | 当前命令信息架构与默认入口投影 |
+| `status` / `doctor` / `run inspect` 输出边界 | 当前输出边界与 doctor/status 检查 |
+| `/sdd` 是 thin wrapper，spec 阶段是 workflow partition 入口，`sdd init` 是项目级 source of truth | 当前 README / user guide / generated entry boundary |
+| debug/platform commands 不应平铺给普通用户 | 当前 slash command 投影白名单 |
 
 ## 最终建议
 

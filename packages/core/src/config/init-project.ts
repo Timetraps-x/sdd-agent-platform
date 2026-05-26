@@ -33,11 +33,12 @@ export async function applyInitDocuments(projectRoot: string, options: { branch:
   assertSafePathSegment(options.branch, 'branch');
   const docsRoot = path.join(projectRoot, 'specs', options.branch);
   const now = new Date().toISOString();
+  const tasksContent = renderInitTasksDocument(options.branch, now, options.docsLanguage);
   const documents = [
     { name: 'spec.md', content: renderInitSpecDocument(options.branch, now, options.docsLanguage) },
     { name: 'plan.md', content: renderInitPlanDocument(options.branch, now, options.docsLanguage) },
-    { name: 'tasks.md', content: renderInitTasksDocument(options.branch, now, options.docsLanguage) },
-    { name: 'verify.md', content: renderInitVerifyDocument(options.branch, now, options.docsLanguage) }
+    { name: 'tasks.md', content: tasksContent },
+    { name: 'verify.md', content: renderInitVerifyDocument(options.branch, now, options.docsLanguage, tasksContent) }
   ];
 
   if (!options.scaffoldDocuments) {

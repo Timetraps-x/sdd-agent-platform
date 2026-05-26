@@ -1,17 +1,16 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   AGENT_EXECUTION_RECORD_CONTRACT_VERSION,
   TEAM_SESSION_RECORD_CONTRACT_VERSION
 } from '../contracts.js';
 import {
-  getAgentExecutionRecordPath,
-  getAgentExecutionsDir,
-  getTeamSessionRecordPath,
-  getTeamSessionsDir
+  getLegacyAgentExecutionsDir,
+  getLegacyTeamSessionsDir
 } from '../runtime-paths.js';
 import { exists } from '../storage/json-io.js';
+import { listRuntimeAgentExecutions, listRuntimeTeamSessions, recordRuntimeAgentExecution, recordRuntimeTeamSession } from '../storage/runtime-store.js';
 import { BUILT_IN_SKILL_CAPABILITIES } from '../registries/skill-capabilities.js';
 import type { ArtifactResultIngestionRecord } from '../artifacts/ingestion.js';
 import type {
@@ -24,19 +23,21 @@ import type {
 } from '../router/agent-runtime.js';
 
 export async function writeAgentExecutionRecord(projectRoot: string, record: AgentExecutionRecord): Promise<AgentExecutionRecord> {
-  await mkdir(getAgentExecutionsDir(projectRoot, record.runId), { recursive: true });
-  await writeFile(getAgentExecutionRecordPath(projectRoot, record.runId, record.executionId), `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+  await recordRuntimeAgentExecution(projectRoot, record);
   return record;
 }
 
 export async function writeTeamSessionRecord(projectRoot: string, record: TeamSessionRecord): Promise<TeamSessionRecord> {
-  await mkdir(getTeamSessionsDir(projectRoot, record.runId), { recursive: true });
-  await writeFile(getTeamSessionRecordPath(projectRoot, record.runId, record.teamId), `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+  await recordRuntimeTeamSession(projectRoot, record);
   return record;
 }
 
 export async function listAgentExecutionRecords(projectRoot: string, runId: string): Promise<AgentExecutionRecord[]> {
-  const recordsDir = getAgentExecutionsDir(projectRoot, runId);
+  const runtimeRecords = await listRuntimeAgentExecutions(projectRoot, runId);
+  if (runtimeRecords.length > 0) {
+    return runtimeRecords;
+  }
+  const recordsDir = getLegacyAgentExecutionsDir(projectRoot, runId);
   if (!await exists(recordsDir)) {
     return [];
   }
@@ -54,7 +55,11 @@ export async function listAgentExecutionRecords(projectRoot: string, runId: stri
 }
 
 export async function listTeamSessionRecords(projectRoot: string, runId: string): Promise<TeamSessionRecord[]> {
-  const recordsDir = getTeamSessionsDir(projectRoot, runId);
+  const runtimeRecords = await listRuntimeTeamSessions(projectRoot, runId);
+  if (runtimeRecords.length > 0) {
+    return runtimeRecords;
+  }
+  const recordsDir = getLegacyTeamSessionsDir(projectRoot, runId);
   if (!await exists(recordsDir)) {
     return [];
   }

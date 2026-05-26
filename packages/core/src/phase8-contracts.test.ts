@@ -208,9 +208,10 @@ test('work units, subagents, context offload, evidence, and model artifacts stay
     policyJudgment: 'PASS',
     commands: [],
     acceptanceCoverage: [],
-    syncBackReady: true,
+    capabilityEvidence: [],
+    syncBackReady: false,
     gaps: [],
-    next: 'sdd sync-back inspect --branch master',
+    next: 'sdd ship --branch master --dry-run',
     generatedAt: now
   };
 

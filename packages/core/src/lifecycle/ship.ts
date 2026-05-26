@@ -3,6 +3,7 @@ import path from 'node:path';
 import { doctor } from '../doctor/doctor.js';
 import type { DoctorLevel, DoctorReport } from '../doctor/model.js';
 import { getProjectStatus, type ProjectStatus } from '../status/project-status.js';
+import { evaluateAndRecordWorkflowGateDecision } from '../workflow-gate/evidence-packet.js';
 
 export interface ShipReadinessCheck {
   name: string;
@@ -32,6 +33,8 @@ export interface ShipResult {
     dependencyBlockers: number;
     tokenProjection: ProjectStatus['tokenProjection'];
     lifecycleRisk: ProjectStatus['lifecycleRisk'];
+    capabilityHealth: ProjectStatus['capabilityHealth'];
+    workflowGateHealth: ProjectStatus['workflowGateHealth'];
   };
   doctor: {
     status: DoctorLevel;
@@ -46,12 +49,16 @@ export async function runShip(projectRoot: string, options: { branch?: string | 
   const checkedAt = new Date().toISOString();
   const projectStatus = await getProjectStatus(projectRoot, { branch: options.branch ?? undefined, branchSource: options.branch ? 'cli_option' : undefined });
   const doctorReport = await doctor(projectRoot, { latestOnly: true, branch: projectStatus.branch });
-  const checks = buildShipChecks(projectStatus, doctorReport);
+  const gateDecision = projectStatus.latestRun?.taskId
+    ? (await evaluateAndRecordWorkflowGateDecision(projectRoot, { branch: projectStatus.branch, taskId: projectStatus.latestRun.taskId, runId: projectStatus.latestRun.runId, decisionKind: 'ship' })).decision
+    : null;
+  const projectStatusWithGate = gateDecision ? await getProjectStatus(projectRoot, { branch: options.branch ?? undefined, branchSource: options.branch ? 'cli_option' : undefined }) : projectStatus;
+  const checks = buildShipChecks(projectStatusWithGate, doctorReport, gateDecision);
   const blocked = checks.some((check) => check.status === 'BLOCKED');
   const status = blocked ? 'BLOCKED' : 'PASS';
   const releasePath = path.join(projectStatus.context.specDir, 'release.md');
   const nextActions = shipNextActions(projectStatus.branch, checks);
-  const releaseDocument = renderReleaseDocument({ checkedAt, projectStatus, doctorReport, checks, nextActions, status });
+  const releaseDocument = renderReleaseDocument({ checkedAt, projectStatus: projectStatusWithGate, doctorReport, checks, nextActions, status });
   const dryRun = options.dryRun === true;
   if (!dryRun) {
     const absoluteReleasePath = path.join(projectRoot, releasePath);
@@ -69,29 +76,31 @@ export async function runShip(projectRoot: string, options: { branch?: string | 
     checks,
     nextActions,
     projectStatus: {
-      workflowStatus: projectStatus.workflowStatus,
-      tasks: projectStatus.tasks,
-      taskRisk: projectStatus.taskRisk,
-      latestRun: projectStatus.latestRun,
-      latestRunEvidence: projectStatus.latestRunEvidence,
-      staleReasons: projectStatus.latestRunStaleReasons,
-      affectedFileConflicts: projectStatus.affectedFileConflicts.length,
-      dependencyBlockers: projectStatus.dependencyBlockers.length,
-      tokenProjection: projectStatus.tokenProjection,
-      lifecycleRisk: projectStatus.lifecycleRisk,
+      workflowStatus: projectStatusWithGate.workflowStatus,
+      tasks: projectStatusWithGate.tasks,
+      taskRisk: projectStatusWithGate.taskRisk,
+      latestRun: projectStatusWithGate.latestRun,
+      latestRunEvidence: projectStatusWithGate.latestRunEvidence,
+      staleReasons: projectStatusWithGate.latestRunStaleReasons,
+      affectedFileConflicts: projectStatusWithGate.affectedFileConflicts.length,
+      dependencyBlockers: projectStatusWithGate.dependencyBlockers.length,
+      tokenProjection: projectStatusWithGate.tokenProjection,
+      lifecycleRisk: projectStatusWithGate.lifecycleRisk,
+      capabilityHealth: projectStatusWithGate.capabilityHealth,
+      workflowGateHealth: projectStatusWithGate.workflowGateHealth
     },
     doctor: summarizeDoctor(doctorReport),
     releaseDocument
   };
 }
 
-function buildShipChecks(projectStatus: ProjectStatus, doctorReport: DoctorReport): ShipReadinessCheck[] {
+function buildShipChecks(projectStatus: ProjectStatus, doctorReport: DoctorReport, gateDecision: ProjectStatus['workflowGateHealth']['latestDecision']): ShipReadinessCheck[] {
   const checks: ShipReadinessCheck[] = [];
   checks.push({
     name: 'documents',
     status: projectStatus.documents.specExists && projectStatus.documents.planExists && projectStatus.documents.tasksExists && projectStatus.documents.verifyExists ? 'PASS' : 'BLOCKED',
     message: `spec=${projectStatus.documents.specExists} plan=${projectStatus.documents.planExists} tasks=${projectStatus.documents.tasksExists} verify=${projectStatus.documents.verifyExists}`,
-    nextAction: 'sdd init --branch <branch> --scaffold-docs'
+    nextAction: `Run missing document stages for ${projectStatus.branch}: sdd spec, sdd plan, then sdd tasks so verify.md is regenerated from the frozen tasks contract.`
   });
   checks.push({
     name: 'workflow_gaps',
@@ -107,7 +116,7 @@ function buildShipChecks(projectStatus: ProjectStatus, doctorReport: DoctorRepor
   });
   checks.push({
     name: 'doctor_fast',
-    status: doctorReport.status === 'PASS' ? 'PASS' : 'BLOCKED',
+    status: doctorReport.status === 'FAIL' ? 'BLOCKED' : 'PASS',
     message: `doctor_status=${doctorReport.status}`,
     nextAction: `sdd doctor fast --branch ${projectStatus.branch}`
   });
@@ -155,6 +164,18 @@ function buildShipChecks(projectStatus: ProjectStatus, doctorReport: DoctorRepor
     message: `status=${projectStatus.subagentDispatches.status} blocking_open=${projectStatus.subagentDispatches.blockingOpen} failed=${projectStatus.subagentDispatches.failed} archived=${projectStatus.subagentDispatches.archived} superseded=${projectStatus.subagentDispatches.superseded}`,
     nextAction: subagentDispatchesReady(projectStatus) ? undefined : projectStatus.subagentDispatches.reasons.join(' ')
   });
+  checks.push({
+    name: 'capability_health',
+    status: projectStatus.capabilityHealth.status === 'blocked' ? 'BLOCKED' : 'PASS',
+    message: `status=${projectStatus.capabilityHealth.status} baseline=${projectStatus.capabilityHealth.baselineDomains.length}/${projectStatus.capabilityHealth.requiredProfessionalDomains.length} release_critical_gaps=${projectStatus.capabilityHealth.releaseCriticalGaps.join(',') || 'none'} evidence_candidate=${projectStatus.capabilityHealth.evidence.candidate} evidence_quarantined=${projectStatus.capabilityHealth.evidence.quarantined} evidence_blocked=${projectStatus.capabilityHealth.evidence.blocked}` ,
+    nextAction: projectStatus.capabilityHealth.status === 'blocked' ? `Run sdd test task, sdd test batch, or sdd test wave for ${projectStatus.branch} to record accepted runtime evidence; capability output remains advisory.` : undefined
+  });
+  checks.push({
+    name: 'workflow_gate',
+    status: gateDecision && gateDecision.status !== 'PASS' ? 'BLOCKED' : 'PASS',
+    message: gateDecision ? `decision=${gateDecision.decisionId} status=${gateDecision.status} hard_blocks=${gateDecision.hardBlocks.length} warnings=${gateDecision.warnings.length} human_required=${gateDecision.humanRequired}` : 'decision=none',
+    nextAction: gateDecision && gateDecision.status !== 'PASS' ? gateDecision.allowedNextActions.join(', ') : undefined
+  });
   return checks;
 }
 
@@ -163,8 +184,7 @@ function latestRunReady(projectStatus: ProjectStatus): boolean {
     return false;
   }
   return projectStatus.latestRun.status === 'completed'
-    && projectStatus.latestRun.validationStatus === 'pass'
-    && projectStatus.latestRun.syncBackStatus === 'applied';
+    && projectStatus.latestRun.validationStatus === 'pass';
 }
 
 function lifecycleRiskReady(projectStatus: ProjectStatus): boolean {
@@ -231,6 +251,8 @@ function renderReleaseDocument(input: {
     evidence ? `- latest_run_evidence: route_preflight=${evidence.routePreflight} agent_executions=${evidence.agentExecutions} team_sessions=${evidence.teamSessions} worker_runtimes=${evidence.workerRuntimes} stale_worker_runtimes=${evidence.staleWorkerRuntimes} artifact_ingestions=${evidence.artifactIngestions}` : '- latest_run_evidence: none',
     `- token_health: ${input.projectStatus.tokenProjection.health} estimated_tokens=${input.projectStatus.tokenProjection.estimatedTokens ?? 'unknown'} context_packages=${input.projectStatus.tokenProjection.contextPackages} team_runtime_decisions=${input.projectStatus.tokenProjection.teamRuntimeDecisions}`,
     `- lifecycle_risk: status=${input.projectStatus.lifecycleRisk.status} profile=${input.projectStatus.lifecycleRisk.profile ?? 'none'} approval=${input.projectStatus.lifecycleRisk.approvalPolicy ?? 'none'} input=${input.projectStatus.lifecycleRisk.inputHash ?? 'none'} expected=${input.projectStatus.lifecycleRisk.expectedInputHash}`,
+    `- capability_health: status=${input.projectStatus.capabilityHealth.status} baseline=${input.projectStatus.capabilityHealth.baselineDomains.length}/${input.projectStatus.capabilityHealth.requiredProfessionalDomains.length} active=${input.projectStatus.capabilityHealth.activeDomains.join(',') || 'none'} release_critical_gaps=${input.projectStatus.capabilityHealth.releaseCriticalGaps.join(',') || 'none'} evidence_candidate=${input.projectStatus.capabilityHealth.evidence.candidate} evidence_quarantined=${input.projectStatus.capabilityHealth.evidence.quarantined} evidence_blocked=${input.projectStatus.capabilityHealth.evidence.blocked}`,
+    `- workflow_gate: decisions=${input.projectStatus.workflowGateHealth.decisions} latest=${input.projectStatus.workflowGateHealth.latestDecision ? `${input.projectStatus.workflowGateHealth.latestDecision.decisionKind}:${input.projectStatus.workflowGateHealth.latestDecision.status}:${input.projectStatus.workflowGateHealth.latestDecision.decisionId}` : 'none'}`,
     `- doctor_fast: status=${input.doctorReport.status} checks=${input.doctorReport.checks.length}`,
     '',
     '## Next actions',

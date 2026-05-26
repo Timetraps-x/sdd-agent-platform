@@ -14,14 +14,19 @@ Common workflow:
   sdd tasks inspect <task_id> [--branch <branch>] [--json|--compact-json]
   sdd tasks route <task_id> [--branch <branch>] [--approved] [--json|--compact-json]
   sdd do task <task_id> [--approved] [options]
-  sdd verifies inspect|write [--branch <branch>] [--force] [--json|--compact-json]
   sdd test task <task_id> [--branch <branch>] [--run <run_id>] [--command <command>] [--timeout-ms <ms>] [--json|--compact-json]
-  sdd sync-back inspect [<run_id>] [--task <task_id>] [--branch <branch>] [--json|--compact-json]
-  sdd sync-back apply [<run_id>] [--task <task_id>] [--branch <branch>] [--approved] [--json|--compact-json]
+  sdd test wave [--branch <branch>] [--wave <n>] [--task <task_id>]... [--approved] [--json|--compact-json]
+  sdd test batch <batch_id> [--branch <branch>] [--approved] [--json|--compact-json]
   sdd subagents run <task_id> [--agent <agent>]... [--branch <branch>] [--run <run_id>] [--timeout-seconds <n>] [--approved] [--json|--compact-json]
   sdd ship [--branch <branch>] [--dry-run] [--json|--compact-json]
   sdd doctor [fast|deep] [--latest-only] [--all-runs] [--json|--compact-json]
   sdd doctor recover [--branch <branch>] [--json|--compact-json]
+
+Diagnostic / recovery / compatibility:
+  sdd verifies write [--branch <branch>] [--force] [--json|--compact-json]
+  sdd verify task <task_id> [--branch <branch>] [--run <run_id>] [--json|--compact-json]
+  sdd sync-back inspect [<run_id>] [--task <task_id>] [--branch <branch>] [--json|--compact-json]
+  sdd sync-back apply [<run_id>] [--task <task_id>] [--branch <branch>] [--approved] [--json|--compact-json]
 
 Evidence helpers:
   sdd run create
@@ -42,8 +47,8 @@ More help:
   sdd help advanced     Show platform/agent/runtime commands.
 
 Notes:
-  /sdd:spec owns workflow partition docs after project init.
-  init --branch is legacy starter-doc scaffolding; prefer sdd status --branch or /sdd:spec --branch for workflow partitions.
+  sdd init is project-level setup; workflow partition docs are created/refined by the spec/plan/tasks stages.
+  init --branch is legacy starter-doc scaffolding; prefer sdd status --branch and the current recommended next command for workflow partitions.
 `;
 }
 
@@ -51,16 +56,20 @@ export function workflowHelpText(): string {
   return `sdd workflow help
 
 Core path:
-  1. sdd status [--branch <branch>]
-  2. sdd tasks inspect <task_id> [--branch <branch>]
-  3. sdd tasks route <task_id> [--branch <branch>] [--approved]
-  4. sdd artifact template artifacts/<agent>-<task_id>.md --task <task_id> --agent <agent> --run <run_id> --write
-  5. sdd verifies inspect --branch <branch>
-  6. sdd do task <task_id> --run <run_id> --approved --implement-artifact <path> --review-artifact <path> --validation-artifact <path>
-  7. sdd test task <task_id> [--branch <branch>]
-  8. sdd sync-back inspect --task <task_id> [--branch <branch>]
-  9. sdd sync-back apply --task <task_id> [--branch <branch>]
-  10. sdd ship --branch <branch> [--dry-run]
+  1. sdd spec --branch <branch>
+  2. sdd plan --branch <branch>
+  3. sdd tasks --branch <branch>  # owns tasks.md and verify.md contract authoring
+  4. sdd do task <task_id> [--branch <branch>]  # sequential implementation evidence
+  5. sdd test task <task_id> [--branch <branch>]  # strict/task_end or explicit override
+  6. sdd test batch <batch_id> [--branch <branch>]  # batch_end accumulated tasks
+  7. sdd test wave [--branch <branch>] [--wave <n>]  # wave_end or verify-selected wave
+  8. decision card if workflow policy requires human review
+  9. sdd ship --branch <branch> [--dry-run]
+
+Diagnostic/recovery only:
+  sdd verifies write --branch <branch> [--force]
+  sdd verify task <task_id> [--branch <branch>] [--run <run_id>]
+  sdd sync-back inspect|apply [<run_id>] --task <task_id> [--branch <branch>]
 
 JSON:
   --json prints readable JSON; --compact-json prints one-line JSON for logs and scripts.
@@ -107,7 +116,7 @@ Foreground subagents:
   Runs synchronously and collects non-authoritative evidence artifacts only; it does not approve, sync-back, or ship.
 
 Legacy init partition option:
-  sdd init --branch <branch> creates starter docs for that branch, but normal workflow partitioning belongs to /sdd:spec and sdd status --branch.
+  sdd init --branch <branch> creates starter docs for that branch, but normal workflow partitioning belongs to sdd status --branch plus the spec/plan/tasks stages.
 `;
 }
 
@@ -125,6 +134,11 @@ plan_refs:
   - "§4 Target Design Overview"
 affected_files:
   - path/to/file
+change_surface: frontend_only | backend_only | full_stack | docs_only | config_only | unknown
+implementation_wave: wave-1
+validation_batch: validation-batch-1
+validation_timing: task_end | batch_end | wave_end
+requires_verify_before_next: true | false
 validation:
   - command string
 risk:
@@ -148,7 +162,7 @@ required_artifacts:
   - artifacts/validation-T1.md
 \`\`\`
 
-Put contract metadata inside the fenced block: acceptance_refs, plan_refs, agent_fit, verification_availability, autonomy, allowed_agents, and required_artifacts. Companion sections such as #### Boundary, #### Acceptance, and #### Implementation Notes must stay outside the fenced sdd-task metadata block.
+Put contract metadata inside the fenced block: acceptance_refs, plan_refs, affected_files, change_surface, implementation_wave, validation_batch, validation_timing, requires_verify_before_next, agent_fit, verification_availability, autonomy, allowed_agents, and required_artifacts. Companion sections such as #### Boundary, #### Acceptance, and #### Implementation Notes must stay outside the fenced sdd-task metadata block. Frontend-only tasks must not declare Maven/Gradle backend build validation; batch_end and wave_end validation require validation_batch.
 
 #### Boundary
 
@@ -160,6 +174,6 @@ Allowed implementation scope. Explicitly list forbidden scope when relevant.
 
 #### Implementation Notes
 
-Reserved for approved sync-back notes and artifact links.
+Reserved for explicit diagnostic/recovery sync-back notes and artifact links.
 `;
 }

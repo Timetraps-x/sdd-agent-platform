@@ -40,7 +40,7 @@ export async function handleSyncBackCommand(projectRoot: string, command: string
     });
     const json = wantsJson(rest);
     return {
-      exitCode: result.status === 'blocked' ? 1 : 0,
+      exitCode: 0,
       output: json ? jsonOutput(result, rest) : renderSyncBackInspection(result)
     };
   }

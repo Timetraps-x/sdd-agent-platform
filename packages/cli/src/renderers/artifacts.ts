@@ -41,7 +41,7 @@ export function renderArtifactValidationReport(artifactPath: string, report: Awa
     lines.push(`  recommendation: ${issue.recommendation}`);
   }
   if (expectedTask && expectedAgent) {
-    lines.push(`next sdd artifact template ${artifactPath} --task ${expectedTask} --agent ${expectedAgent}`);
+    lines.push(`next sdd artifact template ${artifactPath} --task ${expectedTask} --agent ${expectedAgent} --run <run_id> --write`);
   }
   return lines.join('\n');
 }

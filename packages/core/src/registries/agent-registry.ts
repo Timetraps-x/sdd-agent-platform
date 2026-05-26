@@ -115,14 +115,14 @@ const BUILT_IN_AGENT_REGISTRY: AgentRegistryEntry[] = [
     id: 'validator',
     role: 'Map acceptance criteria to review, diff, and command evidence.',
     allowedStages: ['verify'],
-    capabilities: ['run declared validation', 'acceptance mapping', 'PASS/PASS_WITH_GAPS/FAIL/BLOCKED decision'],
+    capabilities: ['run declared validation', 'acceptance mapping', 'evidence sufficiency summary'],
     readBoundary: ['task acceptance', 'review artifact', 'validation outputs'],
     writeBoundary: ['artifacts/validation-<task>.md'],
     toolAllowlist: ['read', 'validation command'],
     requiredArtifact: 'artifacts/validation-<task>.md',
     verificationExpectation: 'PASS requires acceptance evidence, not just command success.',
     autonomyCeiling: 'validation_only',
-    stopCondition: 'Stop when acceptance mapping and sync-back recommendation are clear.'
+    stopCondition: 'Stop when acceptance evidence mapping and unresolved gaps are clear.'
   }
 ];
 

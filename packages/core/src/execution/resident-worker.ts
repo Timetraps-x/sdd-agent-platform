@@ -1,13 +1,14 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { RESIDENT_WORKER_RUNTIME_CONTRACT_VERSION } from '../contracts.js';
 import { contractIssue, messageFromError, type ContractValidationIssue } from '../contracts/issues.js';
 import { listDelegationQueueItems } from '../delegation/queue.js';
 import { isDelegationTerminal } from '../delegation/validation.js';
-import { getWorkerRuntimeRecordPath, getWorkerRuntimesDir } from '../runtime-paths.js';
+import { getLegacyWorkerRuntimeRecordPath, getLegacyWorkerRuntimesDir } from '../runtime-paths.js';
 import { appendEvent } from '../run-state/events.js';
 import { readRunState, writeRunState } from '../run-state/run-state.js';
 import { exists } from '../storage/json-io.js';
+import { listRuntimeWorkerRuntimes, readRuntimeWorkerRuntime, recordRuntimeWorkerRuntime } from '../storage/runtime-store.js';
 import type { DelegationQueueItem } from '../run-state/run-index.js';
 import { inspectWorkerAdapterContract, type WorkerAdapterContract } from '../registries/worker-adapters.js';
 import { toSafeRecordId } from './agent-execution-records.js';
@@ -108,18 +109,25 @@ export interface ResidentWorkerRuntimeList {
 }
 
 export async function writeResidentWorkerRuntimeRecord(projectRoot: string, record: ResidentWorkerRuntimeRecord): Promise<ResidentWorkerRuntimeRecord> {
-  await mkdir(getWorkerRuntimesDir(projectRoot, record.runId), { recursive: true });
-  await writeFile(getWorkerRuntimeRecordPath(projectRoot, record.runId, record.runtimeId), `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+  await recordRuntimeWorkerRuntime(projectRoot, record);
   return record;
 }
 
 export async function readResidentWorkerRuntimeRecord(projectRoot: string, runId: string, runtimeId: string): Promise<ResidentWorkerRuntimeRecord> {
-  const raw = await readFile(getWorkerRuntimeRecordPath(projectRoot, runId, runtimeId), 'utf8');
+  const runtimeRecord = await readRuntimeWorkerRuntime(projectRoot, runId, runtimeId);
+  if (runtimeRecord) {
+    return runtimeRecord;
+  }
+  const raw = await readFile(getLegacyWorkerRuntimeRecordPath(projectRoot, runId, runtimeId), 'utf8');
   return JSON.parse(raw) as ResidentWorkerRuntimeRecord;
 }
 
 export async function listResidentWorkerRuntimeRecords(projectRoot: string, runId: string): Promise<ResidentWorkerRuntimeRecord[]> {
-  const recordsDir = getWorkerRuntimesDir(projectRoot, runId);
+  const runtimeRecords = await listRuntimeWorkerRuntimes(projectRoot, runId);
+  if (runtimeRecords.length > 0) {
+    return runtimeRecords;
+  }
+  const recordsDir = getLegacyWorkerRuntimesDir(projectRoot, runId);
   if (!await exists(recordsDir)) {
     return [];
   }

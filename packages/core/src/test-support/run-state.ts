@@ -19,8 +19,13 @@ export async function bindTestRunState(root: string, runId: string, branch: stri
       specHash: model.documents.specHash ?? null,
       planHash: model.documents.planHash ?? null,
       tasksHash: model.documents.tasksHash ?? null,
+      specContractHash: model.documents.specContractHash ?? null,
+      planContractHash: model.documents.planContractHash ?? null,
+      tasksContractHash: model.documents.tasksContractHash ?? null,
       planBasedOnSpecHash: model.documents.planBasedOnSpecHash ?? null,
-      tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null
+      tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null,
+      planBasedOnSpecContractHash: model.documents.planBasedOnSpecContractHash ?? null,
+      tasksBasedOnPlanContractHash: model.documents.tasksBasedOnPlanContractHash ?? null
     }
   });
 }
@@ -34,7 +39,16 @@ export async function markTestRunReadyForSyncBack(root: string, runId: string, t
     status: 'completed',
     tasks: {
       ...state.tasks,
-      [taskId]: { status: 'verified', gaps: [], artifacts: ['artifacts/sync-back-proposal.md'] }
+      [taskId]: {
+        status: 'implemented_verified',
+        implementationStatus: 'implemented',
+        verificationStatus: 'pass',
+        validationBatch: null,
+        validationTiming: 'task_end',
+        requiresVerifyBeforeNext: true,
+        gaps: [],
+        artifacts: ['artifacts/sync-back-proposal.md']
+      }
     },
     validation: {
       status: 'pass',

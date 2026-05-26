@@ -92,6 +92,32 @@ test('CLI status renders context source and keeps next final', async () => {
   }
 });
 
+test('CLI status treats missing workflow docs as inspectable state with host-neutral next intent', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-status-inspection-gap-'));
+  const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');
+  const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+  try {
+    await initProject(root);
+    await rm(path.join(root, 'specs', 'master', 'plan.md'), { force: true });
+    await rm(path.join(root, 'specs', 'master', 'tasks.md'), { force: true });
+
+    const status = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'status', '--branch', 'master'], { cwd: root });
+    const statusJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'status', '--branch', 'master', '--json'], { cwd: root });
+    const parsed = JSON.parse(statusJson.stdout) as { nextIntent: { canonicalCommand: string; commandSemantics: string; hostProjections: Array<{ host: string; status: string; entry: string | null }> } };
+
+    assert.match(status.stdout, /next_intent .*semantics=inspection_navigation/);
+    assert.match(status.stdout, /next sdd tasks gaps --branch master/);
+    assert.doesNotMatch(status.stdout, /next \/sdd:/);
+    assert.equal(parsed.nextIntent.canonicalCommand, 'sdd tasks gaps --branch master');
+    assert.equal(parsed.nextIntent.commandSemantics, 'inspection_navigation');
+    assert.deepEqual(parsed.nextIntent.hostProjections.map((projection) => `${projection.host}:${projection.status}`), ['claude_code:active', 'codex:future', 'opencode:active']);
+    assert.equal(parsed.nextIntent.hostProjections.find((projection) => projection.host === 'claude_code')?.entry, '/sdd:tasks gaps --branch master');
+    assert.equal(parsed.nextIntent.hostProjections.find((projection) => projection.host === 'codex')?.entry, null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('CLI tasks list uses configured default SDD branch when branch is omitted', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-tasks-context-cli-'));
   const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');
@@ -122,12 +148,12 @@ test('CLI exposes verifies inspect write and JSON output', async () => {
     const inspectJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'verifies', 'inspect', '--branch', 'feature', '--json'], { cwd: root });
     const parsed = JSON.parse(inspectJson.stdout) as { status: string; exists: boolean; taskCount: number };
 
-    assert.match(missing.stdout, /status=WARN/);
+    assert.match(missing.stdout, /status=BLOCKED/);
     assert.match(missing.stdout, /sdd verifies write --branch feature/);
     assert.match(write.stdout, /SDD verify contract created/);
     assert.match(write.stdout, /specs\/feature\/verify.md/);
     assert.match(inspect.stdout, /status=PASS/);
-    assert.match(inspect.stdout, /sdd test task <task_id> --branch <branch>/);
+    assert.match(inspect.stdout, /sdd test task\|batch\|wave --branch <branch>/);
     assert.equal(parsed.status, 'PASS');
     assert.equal(parsed.exists, true);
     assert.equal(parsed.taskCount, 1);
@@ -148,20 +174,201 @@ test('CLI exposes test task runtime and JSON output', async () => {
     const result = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'test', 'task', 'T1', '--branch', 'feature', '--command', 'node -e "process.stdout.write(\'ok\')"'], { cwd: root });
     const json = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'test', 'task', 'T1', '--branch', 'feature', '--command', 'node -e "process.stdout.write(\'json\')"', '--json'], { cwd: root });
     const argvJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'test', 'task', 'T1', '--branch', 'feature', '--json', '--', process.execPath, '-e', 'process.stdout.write(process.argv[1])', 'literal;not-shell'], { cwd: root }).catch((error: { code: number; stdout: string }) => error) as { code: number; stdout: string };
-    const parsed = JSON.parse(json.stdout) as { status: string; steps: unknown[]; validationArtifact: string | null };
+    const durableGapCount = () => { const db = new DatabaseSync(getRuntimeStorePath(root)); try { return (db.prepare("SELECT COUNT(*) AS count FROM durable_gaps WHERE task_id = 'T1' AND status = 'open'").get() as { count: number }).count; } finally { db.close(); } };
+    const blockedGapRecorded = durableGapCount() > 0;
+    const waveJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'test', 'wave', '--branch', 'feature', '--wave', '1', '--approved', '--json'], { cwd: root });
+    const parsed = JSON.parse(json.stdout) as { status: string; workflowGateStatus: string; steps: unknown[]; validationArtifact: string | null; validationWaveRunId: string; validationEnvironmentSessionId: string };
     const parsedArgv = JSON.parse(argvJson.stdout) as { status: string; commandStatus: string; steps: Array<{ argv: string[] | null; shell: boolean }> };
+    const parsedWave = JSON.parse(waveJson.stdout) as { status: string; plan: { taskIds: string[] }; taskResults: unknown[]; acceptanceEvidence: unknown[] };
 
     assert.match(result.stdout, /SDD test T1/);
-    assert.match(result.stdout, /Validation passed/);
+    assert.match(result.stdout, /Validation and workflow gate passed/);
     assert.match(result.stdout, /Next:/);
     assert.equal(parsed.status, 'PASS');
+    assert.equal(parsed.workflowGateStatus, 'PASS');
     assert.equal(parsed.steps.length, 1);
-    assert.equal(parsed.validationArtifact, 'artifacts/validation-T1.md');
+    assert.equal(parsed.validationArtifact, 'artifacts/test-validation-T1.md');
+    assert.match(parsed.validationWaveRunId, /^gate-|^run-|^[a-f0-9]/);
+    assert.equal(typeof parsed.validationEnvironmentSessionId, 'string');
     assert.equal(argvJson.code, 1);
     assert.equal(parsedArgv.status, 'BLOCKED');
     assert.equal(parsedArgv.commandStatus, 'PASS');
     assert.equal(parsedArgv.steps[0].shell, false);
     assert.deepEqual(parsedArgv.steps[0].argv, [process.execPath, '-e', 'process.stdout.write(process.argv[1])', 'literal;not-shell']);
+    assert.equal(blockedGapRecorded, true);
+    assert.equal(parsedWave.status, 'PASS');
+    assert.deepEqual(parsedWave.plan.taskIds, ['T1']);
+    assert.equal(parsedWave.taskResults.length, 1);
+    assert.equal(parsedWave.acceptanceEvidence.length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('CLI test task routes batchable tasks through validation batch', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-test-task-batch-route-cli-'));
+  const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');
+  const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'feature', `# Tasks
+
+### T1: Batch task one
+
+\`\`\`sdd-task
+id: T1
+status: pending
+wave: 1
+depends_on: []
+acceptance_refs:
+  - AC-T1
+plan_refs:
+  - "§4 Target Design Overview"
+affected_files:
+  - docs/t1.md
+change_surface: docs_only
+implementation_wave: docs-wave-1
+validation_batch: docs-batch
+validation_timing: batch_end
+requires_verify_before_next: false
+validation:
+  - node -e "process.stdout.write('one')" => AC-T1
+risk: []
+\`\`\`
+
+#### Boundary
+
+Stay in batch route fixture scope.
+
+#### Acceptance
+
+- AC-T1: Batch validation evidence is mapped.
+
+### T2: Batch task two
+
+\`\`\`sdd-task
+id: T2
+status: pending
+wave: 1
+depends_on: []
+acceptance_refs:
+  - AC-T2
+plan_refs:
+  - "§4 Target Design Overview"
+affected_files:
+  - docs/t2.md
+change_surface: docs_only
+implementation_wave: docs-wave-1
+validation_batch: docs-batch
+validation_timing: batch_end
+requires_verify_before_next: false
+validation:
+  - node -e "process.stdout.write('two')" => AC-T2
+risk: []
+\`\`\`
+
+#### Boundary
+
+Stay in batch route fixture scope.
+
+#### Acceptance
+
+- AC-T2: Batch validation evidence is mapped.
+`);
+    await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
+
+    const result = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'test', 'task', 'T1', '--branch', 'feature', '--approved', '--json'], { cwd: root });
+    const parsed = JSON.parse(result.stdout) as { status: string; plan: { batchId: string | null; taskIds: string[] }; taskResults: unknown[] };
+
+    assert.equal(parsed.status, 'PASS');
+    assert.equal(parsed.plan.batchId, 'docs-batch');
+    assert.deepEqual(parsed.plan.taskIds, ['T1', 'T2']);
+    assert.equal(parsed.taskResults.length, 2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('CLI test task routes wave_end tasks through validation wave', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-test-task-wave-route-cli-'));
+  const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');
+  const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'feature', `# Tasks
+
+### T1: Wave task one
+
+\`\`\`sdd-task
+id: T1
+status: pending
+wave: 2
+depends_on: []
+acceptance_refs:
+  - AC-T1
+plan_refs:
+  - "§4 Target Design Overview"
+affected_files:
+  - docs/t1.md
+change_surface: docs_only
+implementation_wave: docs-wave-2
+validation_batch: docs-wave
+validation_timing: wave_end
+requires_verify_before_next: false
+validation:
+  - node -e "process.stdout.write('one')" => AC-T1
+risk: []
+\`\`\`
+
+#### Boundary
+
+Stay in wave route fixture scope.
+
+#### Acceptance
+
+- AC-T1: Wave validation evidence is mapped.
+
+### T2: Wave task two
+
+\`\`\`sdd-task
+id: T2
+status: pending
+wave: 2
+depends_on: []
+acceptance_refs:
+  - AC-T2
+plan_refs:
+  - "§4 Target Design Overview"
+affected_files:
+  - docs/t2.md
+change_surface: docs_only
+implementation_wave: docs-wave-2
+validation_batch: docs-wave
+validation_timing: wave_end
+requires_verify_before_next: false
+validation:
+  - node -e "process.stdout.write('two')" => AC-T2
+risk: []
+\`\`\`
+
+#### Boundary
+
+Stay in wave route fixture scope.
+
+#### Acceptance
+
+- AC-T2: Wave validation evidence is mapped.
+`);
+    await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
+
+    const result = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'test', 'task', 'T1', '--branch', 'feature', '--approved', '--json'], { cwd: root });
+    const parsed = JSON.parse(result.stdout) as { status: string; plan: { wave: number | null; batchId: string | null; taskIds: string[] }; taskResults: unknown[] };
+
+    assert.equal(parsed.status, 'PASS');
+    assert.equal(parsed.plan.wave, 2);
+    assert.equal(parsed.plan.batchId, 'docs-wave');
+    assert.deepEqual(parsed.plan.taskIds, ['T1', 'T2']);
+    assert.equal(parsed.taskResults.length, 2);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -219,7 +426,7 @@ test('CLI init defaults to concise text and keeps json opt-in', async () => {
     assert.match(initText.stdout, /^SDD init/);
     assert.doesNotMatch(initText.stdout, /^\s*\{/);
     assert.match(initText.stdout, /project-level setup/);
-    assert.match(initText.stdout, /next\n- \/sdd:spec/);
+    assert.match(initText.stdout, /next\n- sdd status/);
     assert.match(initText.stdout, /doctor checks git repository health/);
     assert.equal(parsed.command, 'init');
     assert.equal(parsed.documents.documents.every((document: { status: string }) => document.status === 'skipped'), true);
@@ -290,6 +497,8 @@ test('CLI exposes Phase 6 runtime, catalog, quarantine, team-mode, and route com
   const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
   try {
     await initProject(root);
+    await writeBranchDocs(root, 'master', validTaskMarkdown('ONBOARDING-1', []).replace('packages/core/src/index.ts', 'docs/onboarding.md'));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const runtime = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'agent-runtime', 'inspect'], { cwd: root });
     const runtimeJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'agent-runtime', 'validate', '--json'], { cwd: root });
@@ -336,6 +545,9 @@ test('CLI exposes Phase 6 runtime, catalog, quarantine, team-mode, and route com
     assert.match(capability.stdout, /reuse_decision=reuse_direct/);
     assert.match(source.stdout, /Capability source ohmy_team_mode/);
     assert.match(source.stdout, /reuse=borrow_mechanism/);
+    assert.match(source.stdout, /host_compatibility=/);
+    assert.match(source.stdout, /permission_model=/);
+    assert.match(source.stdout, /forbidden_authority=/);
     assert.match(pack.stdout, /status=quarantined/);
     assert.match(pack.stdout, /dangerous_command_scan/);
     assert.match(team.stdout, /decision=disabled mode=off activation=off cost=none/);
@@ -359,6 +571,7 @@ test('CLI exposes Phase 6.3 project agent runtime config routes', async () => {
     await initProject(root);
     await appendProjectRuntimeConfig(root, phase63ProjectRuntimeConfig());
     await writeBranchDocs(root, 'master', phase63FrontendTaskMarkdown('FRONTEND-1'));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const runtimeText = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'agent-runtime', 'inspect'], { cwd: root });
     const skillListText = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'skill-capabilities', 'list'], { cwd: root });
@@ -395,6 +608,7 @@ test('CLI do task exposes Phase 6 route and persisted evidence visibility', asyn
   const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
   try {
     await initProject(root);
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option' });
 
     let doStdout = '';
     try {
@@ -413,12 +627,15 @@ test('CLI do task exposes Phase 6 route and persisted evidence visibility', asyn
 
     assert.match(doStdout, /router category=implementation_review/);
     assert.match(doStdout, /team_mode=enabled mode=review-lite activation=force cost=low/);
-    assert.match(doStdout, /agent_execution_records=\.sdd\/runs\//);
-    assert.match(doStdout, /team_session_records=\.sdd\/runs\//);
+    assert.match(doStdout, /agent_execution_records=runtime\.sqlite:agent_executions/);
+    assert.match(doStdout, /team_session_records=runtime\.sqlite:team_sessions/);
     assert.match(inspect.stdout, /agent_executions=2/);
     assert.match(inspect.stdout, /team_sessions=1/);
     assert.match(inspect.stdout, /mode=review-lite activation=force cost=low/);
-    assert.match(status.stdout, /latest_run_evidence route_preflight=true agent_executions=2 team_sessions=1/);
+    assert.match(inspect.stdout, /task_evidence_view=phase-8\.12-task-evidence-view-v1 source=runtime\.sqlite\+branch-evidence-payloads/);
+    assert.match(inspect.stdout, /task_evidence_payloads active=/);
+    assert.match(status.stdout, /latest_eligible_runs tasks=1 selected=0 rejected=1/);
+    assert.match(status.stdout, /rejected=\d{8}-\d{3}:compatible:Run is blocked\./);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -506,6 +723,8 @@ test('CLI help groups common workflow commands and links advanced help', async (
   assert.match(stdout, /init --branch is legacy starter-doc scaffolding/);
   assert.doesNotMatch(stdout, /sdd plugins list \[--json\]/);
   assert.match(workflow.stdout, /sdd workflow help/);
+  assert.match(workflow.stdout, /sdd test batch <batch_id>/);
+  assert.match(workflow.stdout, /sdd test wave/);
   assert.match(workflow.stdout, /--compact-json prints one-line JSON/);
   assert.match(advanced.stdout, /sdd advanced help/);
   assert.match(advanced.stdout, /sdd plugins list\|inspect \[--json\]/);
@@ -521,10 +740,11 @@ test('CLI help and preflight for side-effect commands do not write runtime artif
   const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
   try {
     await initProject(root);
-    await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []));
+    await writeBranchDocs(root, 'feature', `${validTaskMarkdown('T1', [])}\n${validTaskMarkdown('T2', []).replace('T1', 'T2').replace('risk: []', 'risk:\n  - security')}`);
 
     const doHelp = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'do', 'task', 'T1', '--branch', 'feature', '--help'], { cwd: root });
     const doPreflight = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'do', 'task', 'T1', '--branch', 'feature', '--preflight'], { cwd: root });
+    const riskyPreflight = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'do', 'task', 'T2', '--branch', 'feature', '--preflight'], { cwd: root }).catch((error: { code: number; stdout: string }) => error) as { code: number; stdout: string };
     const runPreflight = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'run', 'create', '--preflight'], { cwd: root });
     const artifactPreflight = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'artifact', 'template', 'artifacts/review-T1.md', '--task', 'T1', '--agent', 'reviewer', '--run', 'run-1', '--write', '--preflight'], { cwd: root });
     const syncBackPreflight = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'sync-back', 'apply', '--task', 'T1', '--branch', 'feature', '--preflight'], { cwd: root });
@@ -535,6 +755,10 @@ test('CLI help and preflight for side-effect commands do not write runtime artif
     assert.match(doHelp.stdout, /Usage: sdd do task/);
     assert.match(doHelp.stdout, /--approved/);
     assert.match(doPreflight.stdout, /command=do task/);
+    assert.match(doPreflight.stdout, /SDD command preflight PASS/);
+    assert.equal(riskyPreflight.code, 1);
+    assert.match(riskyPreflight.stdout, /SDD command preflight BLOCKED/);
+    assert.match(riskyPreflight.stdout, /human approval before validation/);
     assert.match(runPreflight.stdout, /command=run create/);
     assert.match(artifactPreflight.stdout, /command=artifact template/);
     assert.match(syncBackPreflight.stdout, /command=sync-back apply/);
@@ -741,6 +965,7 @@ test('CLI graph inspect renders graph plan', async () => {
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', `# Tasks\n\n${graphTaskMarkdown('G1', [], ['src/a.ts'], [])}\n${graphTaskMarkdown('G2', ['G1'], ['src/b.ts'], [])}`);
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const inspect = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'graph', 'inspect'], { cwd: root });
     const inspectJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'graph', 'inspect', '--json'], { cwd: root });
@@ -768,6 +993,7 @@ test('CLI wave inspect renders wave plan', async () => {
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', `# Tasks\n\n${graphTaskMarkdown('W1', [], ['src/a.ts'], [])}\n${graphTaskMarkdown('W2', ['W1'], ['src/b.ts'], [])}`);
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const inspect = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'wave', 'inspect'], { cwd: root });
     const inspectJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'wave', 'inspect', '--json'], { cwd: root });
@@ -790,6 +1016,7 @@ test('CLI background run and inspect render executor evidence', async () => {
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const run = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'background', 'run', 'B1'], { cwd: root });
     const runJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'background', 'run', 'B1', '--delegation', 'B-B1-cli-001', '--json'], { cwd: root });
@@ -856,6 +1083,7 @@ test('CLI worker-runtime claim status heartbeat and inspect render resident evid
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const claim = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'worker-runtime', 'claim', 'B1', '--runtime', 'R-B1-cli', '--lease-seconds', '60', '--json'], { cwd: root });
     const parsedClaim = JSON.parse(claim.stdout) as { status: string; runId: string; runtimeId: string };
@@ -886,6 +1114,7 @@ test('CLI wave run and executor inspect render wave execution evidence', async (
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', `# Tasks\n\n${graphTaskMarkdown('WX1', [], ['src/a.ts'], [])}`);
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
     const run = await createRun(root, { runId: 'run-1' });
     const jsonRun = await createRun(root, { runId: 'run-json' });
     await bindTestRunState(root, run.runId, 'master', 'WX1');
@@ -932,6 +1161,30 @@ test('CLI run index rebuild inspect and query render derived evidence', async ()
   }
 });
 
+test('CLI sync-back inspect returns zero for blocked inspection state', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-syncback-inspect-exit-cli-'));
+  const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');
+  const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []));
+    const state = await createRun(root, { runId: 'run-blocked-inspect' });
+    await bindTestRunState(root, state.runId, 'feature', 'T1');
+
+    const inspect = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'sync-back', 'inspect', state.runId, '--branch', 'feature', '--task', 'T1', '--compact-json'], { cwd: root });
+    const inspectText = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'sync-back', 'inspect', state.runId, '--branch', 'feature', '--task', 'T1'], { cwd: root });
+    const parsed = JSON.parse(inspect.stdout) as { status: string; reasons: string[] };
+
+    assert.equal(parsed.status, 'blocked');
+    assert.equal(parsed.reasons.some((reason) => reason.includes('Run has no sync-back proposal')), true);
+    assert.match(inspectText.stdout, /Diagnostic sync-back is blocked before recovery\/replay apply/);
+    assert.doesNotMatch(inspectText.stdout, /Sync-back is ready to apply/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
 test('CLI compact JSON supports instructions run-index sync-back and artifact validation', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-compact-json-cli-'));
   const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');
@@ -962,6 +1215,7 @@ test('CLI compact JSON supports instructions run-index sync-back and artifact va
     const instructions = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'instructions', 'overview', '--compact-json'], { cwd: root });
     const rebuild = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'run', 'index', 'rebuild', '--compact-json'], { cwd: root });
     const syncBack = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'sync-back', 'inspect', state.runId, '--branch', 'feature', '--task', 'T1', '--compact-json'], { cwd: root });
+    const syncBackText = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'sync-back', 'inspect', state.runId, '--branch', 'feature', '--task', 'T1'], { cwd: root });
     await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'sync-back', 'apply', state.runId, '--branch', 'feature', '--task', 'T1', '--approved', '--compact-json'], { cwd: root });
     const statusline = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'statusline', '--branch', 'feature', '--compact-json'], { cwd: root }).catch((error: { stdout: string }) => error);
     const ship = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'ship', '--branch', 'feature', '--dry-run', '--compact-json'], { cwd: root }).catch((error: { stdout: string }) => error);
@@ -974,6 +1228,10 @@ test('CLI compact JSON supports instructions run-index sync-back and artifact va
     assert.equal(parseCompactJson<{ status: string }>(syncBack.stdout).status, 'ready');
     assert.equal(parseCompactJson<{ contract: string; branch: string }>(syncBack.stdout).contract, undefined);
     assert.equal(parseCompactJson<{ approvalCard: { contract: string } }>(syncBack.stdout).approvalCard.contract, 'sdd-sync-back-approval-card-v1');
+    assert.equal(parseCompactJson<{ taskEvidenceView: { contract: string } }>(syncBack.stdout).taskEvidenceView.contract, 'phase-8.12-task-evidence-view-v1');
+    assert.match(syncBackText.stdout, /Diagnostic sync-back recovery is available/);
+    assert.match(syncBackText.stdout, /For diagnostic\/recovery replay only/);
+    assert.doesNotMatch(syncBackText.stdout, /Sync-back is ready to apply/);
     assert.equal(parseCompactJson<{ contract: string; branch: string }>(statusline.stdout).contract, 'sdd-statusline-projection-v1');
     assert.equal(parseCompactJson<{ contract: string; branch: string; dryRun: boolean; releasePath: string }>(ship.stdout).contract, 'sdd-ship-readiness-v1');
     assert.equal(parseCompactJson<{ dryRun: boolean; releasePath: string }>(ship.stdout).dryRun, true);
@@ -1144,7 +1402,7 @@ test('CLI version compact JSON reports package identity', async () => {
     const result = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, '--version', '--compact-json'], { cwd: root });
     const identity = JSON.parse(result.stdout) as { version?: string; cliEntryPath?: string; packageJsonPath?: string | null };
 
-    assert.equal(identity.version, '0.4.0');
+    assert.equal(identity.version, '0.4.1');
     assert.match(identity.cliEntryPath ?? '', /packages[\\/]cli[\\/]src[\\/]main\.ts$/);
     assert.match(identity.packageJsonPath ?? '', /package\.json$/);
   } finally {
@@ -1232,15 +1490,22 @@ test('CLI ship exits non-zero when readiness is blocked', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-cli-ship-blocked-'));
   try {
     await initProject(root);
+    await rm(path.join(root, 'specs', 'master', 'verify.md'), { force: true });
     const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');
     const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
 
     const blocked = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'ship', '--branch', 'master', '--dry-run', '--compact-json'], { cwd: root })
       .catch((error: { code: number; stdout: string }) => error) as { code: number; stdout: string };
-    const parsed = JSON.parse(blocked.stdout) as { status: string };
+    const parsed = JSON.parse(blocked.stdout) as { status: string; checks: Array<{ name: string; status: string; nextAction?: string }>; nextActions: string[] };
 
     assert.equal(blocked.code, 1);
     assert.equal(parsed.status, 'BLOCKED');
+    const documentsCheck = parsed.checks.find((check) => check.name === 'documents');
+    assert.equal(documentsCheck?.status, 'BLOCKED');
+    assert.match(documentsCheck?.nextAction ?? '', /sdd spec/);
+    assert.match(documentsCheck?.nextAction ?? '', /sdd plan/);
+    assert.match(documentsCheck?.nextAction ?? '', /sdd tasks/);
+    assert.doesNotMatch(parsed.nextActions.join('\n'), /--scaffold-docs|init --branch/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -1251,6 +1516,7 @@ test('CLI doctor honors explicit branch for document-chain scope', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-doctor-branch-'));
   try {
     await initProject(root);
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option' });
     await execFileAsync('git', ['init'], { cwd: root });
     await execFileAsync('git', ['checkout', '-b', 'other'], { cwd: root });
     const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');

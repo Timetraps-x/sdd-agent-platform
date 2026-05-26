@@ -80,13 +80,17 @@ export async function inspectExternalAgentPackImport(projectRoot: string, source
       reason: 'Unknown external source cannot be routed.'
     };
   }
-  if (source.reuseDecision === 'avoid') {
+  if (source.reuseDecision === 'avoid' || source.quarantineStatus === 'denied') {
     return {
       version: EXTERNAL_AGENT_PACK_IMPORT_POLICY_VERSION,
       sourceId,
       status: 'denied',
-      checks: [{ check: 'reuse_decision', status: 'fail', evidence: `${source.id} is marked avoid for Phase 6 core runtime.` }],
-      mappingResult: 'future adapter only',
+      checks: [
+        { check: 'reuse_decision', status: source.reuseDecision === 'avoid' ? 'fail' : 'warn', evidence: `${source.id} reuse=${source.reuseDecision}.` },
+        { check: 'quarantine_status', status: source.quarantineStatus === 'denied' ? 'fail' : 'warn', evidence: `${source.id} quarantine_status=${source.quarantineStatus}.` },
+        { check: 'host_compatibility', status: source.hostCompatibility.some((item) => item.includes('unsupported')) ? 'fail' : 'warn', evidence: source.hostCompatibility.join(',') || 'not declared' }
+      ],
+      mappingResult: 'future adapter or unsupported source only',
       allowedProfiles: [],
       riskCeiling: 'research_before_implementation',
       reason: source.rationale
@@ -98,11 +102,14 @@ export async function inspectExternalAgentPackImport(projectRoot: string, source
       { check: 'hidden_unicode_scan', status: 'not_run', evidence: 'External material has not been scanned for hidden Unicode.' },
       { check: 'secret_scan', status: 'not_run', evidence: 'External material has not been scanned for secrets.' },
       { check: 'dangerous_command_scan', status: 'not_run', evidence: 'External material has not been scanned for dangerous commands.' },
+      { check: 'permission_model', status: source.permissionModel.length > 0 ? 'pass' : 'fail', evidence: source.permissionModel.join(',') || 'No permission model declared.' },
+      { check: 'provenance_requirements', status: source.provenanceRequirements.length > 0 ? 'pass' : 'fail', evidence: source.provenanceRequirements.join(',') || 'No provenance requirements declared.' },
       { check: 'sdd_frontmatter_mapping', status: 'not_run', evidence: 'External material has not been mapped to SDD capability/profile fields.' }
     ]
     : [
       { check: 'source_catalog', status: 'pass', evidence: `${source.id} is cataloged as ${source.reuseDecision}.` },
-      { check: 'quarantine_required', status: 'pass', evidence: 'This source is a native capability or mechanism reference, not an imported prompt pack.' }
+      { check: 'quarantine_required', status: 'pass', evidence: 'This source is a native capability or mechanism reference, not an imported prompt pack.' },
+      { check: 'provenance_requirements', status: source.provenanceRequirements.length > 0 ? 'pass' : 'fail', evidence: source.provenanceRequirements.join(',') || 'No provenance requirements declared.' }
     ];
   return {
     version: EXTERNAL_AGENT_PACK_IMPORT_POLICY_VERSION,

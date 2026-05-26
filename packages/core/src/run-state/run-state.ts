@@ -2,13 +2,10 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  getAgentExecutionsDir,
   getEvidenceDir,
+  getLegacyRunDir,
   getProjectConfigPath,
-  getRunDir,
-  getRunsDir,
-  getTeamSessionsDir,
-  getWorkerRuntimesDir
+  getRunsDir
 } from '../runtime-paths.js';
 import { exists } from '../storage/json-io.js';
 import { RuntimeStoreError, legacyImportId, listRuntimeRunStates, readRuntimeRunState, recordLegacyImportFailure, runtimeScopedId, upsertRuntimeRunState, withRuntimeStore } from '../storage/runtime-store.js';
@@ -26,7 +23,7 @@ export async function readRunState(projectRoot: string, runId: string): Promise<
   if (storedState) {
     return normalizeRunState(storedState);
   }
-  const statePath = path.join(getRunDir(projectRoot, runId), 'state.json');
+  const statePath = path.join(getLegacyRunDir(projectRoot, runId), 'state.json');
   const legacyState = await importLegacyRunStateIfNeeded(projectRoot, runId, statePath);
   if (legacyState) {
     return legacyState;
@@ -94,14 +91,6 @@ export async function createRun(projectRoot: string, options: CreateRunOptions =
   await mkdir(getRunsDir(projectRoot), { recursive: true });
   const runId = options.runId ?? await createUniqueRunId(projectRoot);
 
-  const agentExecutionsDir = getAgentExecutionsDir(projectRoot, runId);
-  const teamSessionsDir = getTeamSessionsDir(projectRoot, runId);
-  const workerRuntimesDir = getWorkerRuntimesDir(projectRoot, runId);
-  await Promise.all([
-    mkdir(agentExecutionsDir, { recursive: true }),
-    mkdir(teamSessionsDir, { recursive: true }),
-    mkdir(workerRuntimesDir, { recursive: true })
-  ]);
 
   const now = new Date().toISOString();
   const state: RunState = {
@@ -175,7 +164,7 @@ export async function createUniqueRunId(projectRoot: string): Promise<string> {
   for (let sequence = 1; sequence <= 999; sequence += 1) {
     const runId = `${base}-${String(sequence).padStart(3, '0')}`;
     const storedState = await readRuntimeRunState(projectRoot, runId);
-    if (!storedState && !await exists(getRunDir(projectRoot, runId))) {
+    if (!storedState && !await exists(getLegacyRunDir(projectRoot, runId))) {
       return runId;
     }
   }
@@ -261,8 +250,13 @@ export function normalizeRunDocumentSnapshot(snapshot: unknown): RunDocumentSnap
     specHash: stringOrNull(snapshot.specHash),
     planHash: stringOrNull(snapshot.planHash),
     tasksHash: stringOrNull(snapshot.tasksHash),
+    specContractHash: stringOrNull(snapshot.specContractHash),
+    planContractHash: stringOrNull(snapshot.planContractHash),
+    tasksContractHash: stringOrNull(snapshot.tasksContractHash),
     planBasedOnSpecHash: stringOrNull(snapshot.planBasedOnSpecHash),
-    tasksBasedOnPlanHash: stringOrNull(snapshot.tasksBasedOnPlanHash)
+    tasksBasedOnPlanHash: stringOrNull(snapshot.tasksBasedOnPlanHash),
+    planBasedOnSpecContractHash: stringOrNull(snapshot.planBasedOnSpecContractHash),
+    tasksBasedOnPlanContractHash: stringOrNull(snapshot.tasksBasedOnPlanContractHash)
   };
 }
 
@@ -271,8 +265,13 @@ export function emptyRunDocumentSnapshot(): RunDocumentSnapshot {
     specHash: null,
     planHash: null,
     tasksHash: null,
+    specContractHash: null,
+    planContractHash: null,
+    tasksContractHash: null,
     planBasedOnSpecHash: null,
-    tasksBasedOnPlanHash: null
+    tasksBasedOnPlanHash: null,
+    planBasedOnSpecContractHash: null,
+    tasksBasedOnPlanContractHash: null
   };
 }
 
@@ -324,8 +323,13 @@ async function resolveCreateRunScope(projectRoot: string, branch: string, taskId
       specHash: model.documents.specHash ?? null,
       planHash: model.documents.planHash ?? null,
       tasksHash: model.documents.tasksHash ?? null,
+      specContractHash: model.documents.specContractHash ?? null,
+      planContractHash: model.documents.planContractHash ?? null,
+      tasksContractHash: model.documents.tasksContractHash ?? null,
       planBasedOnSpecHash: model.documents.planBasedOnSpecHash ?? null,
-      tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null
+      tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null,
+      planBasedOnSpecContractHash: model.documents.planBasedOnSpecContractHash ?? null,
+      tasksBasedOnPlanContractHash: model.documents.tasksBasedOnPlanContractHash ?? null
     }
   };
 }

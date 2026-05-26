@@ -9,6 +9,7 @@ import type { SddTask, SddTaskModel, SddTaskStatus } from '../sdd-docs/task-pars
 import { inspectSyncBack } from './inspect.js';
 import type { SyncBackInspection } from './inspect.js';
 import { writeVerifyContract } from '../verification/verify-contract.js';
+import { readRuntimeSyncBackDecision, recordRuntimeSyncBackDecision, runtimeScopedId } from '../storage/runtime-store.js';
 
 export interface SyncBackApplyResult {
   runId: string;
@@ -74,6 +75,22 @@ export async function applySyncBack(projectRoot: string, options: { runId?: stri
       status: 'applied'
     }
   });
+  const existingDecision = await readRuntimeSyncBackDecision(projectRoot, state.runId, inspection.taskId);
+  const decisionTime = new Date().toISOString();
+  await recordRuntimeSyncBackDecision(projectRoot, {
+    decisionId: existingDecision?.decisionId ?? runtimeScopedId(state.runId, inspection.taskId, 'sync-back'),
+    runId: state.runId,
+    branch: inspection.branch,
+    taskId: inspection.taskId,
+    status: 'applied',
+    proposalPath: inspection.proposalPath,
+    proposalDigest: inspection.proposalDigest,
+    proposalPayloadId: existingDecision?.proposalPayloadId ?? null,
+    reasons: [],
+    createdAt: existingDecision?.createdAt ?? decisionTime,
+    updatedAt: decisionTime,
+    payload: { previousStatus: existingDecision?.status ?? state.syncBack.status, tasksPath: path.relative(projectRoot, tasksPath) }
+  });
   await appendEvent(projectRoot, state.runId, {
     event: 'sync_back_applied',
     runId: state.runId,
@@ -109,8 +126,13 @@ function documentSnapshotFromModel(model: SddTaskModel): RunDocumentSnapshot {
     specHash: model.documents.specHash ?? null,
     planHash: model.documents.planHash ?? null,
     tasksHash: model.documents.tasksHash ?? null,
+    specContractHash: model.documents.specContractHash ?? null,
+    planContractHash: model.documents.planContractHash ?? null,
+    tasksContractHash: model.documents.tasksContractHash ?? null,
     planBasedOnSpecHash: model.documents.planBasedOnSpecHash ?? null,
-    tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null
+    tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null,
+    planBasedOnSpecContractHash: model.documents.planBasedOnSpecContractHash ?? null,
+    tasksBasedOnPlanContractHash: model.documents.tasksBasedOnPlanContractHash ?? null
   };
 }
 

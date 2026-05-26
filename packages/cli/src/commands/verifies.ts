@@ -17,7 +17,7 @@ export async function handleVerifiesCommand(projectRoot: string, command: string
   if (!subcommand || subcommand === 'inspect') {
     const result = await inspectVerifyContract(projectRoot, readBranchContext(args));
     return {
-      exitCode: result.status === 'BLOCKED' ? 1 : 0,
+      exitCode: 0,
       output: wantsJson(args) ? jsonOutput(result, args) : renderVerifyContractInspection(result)
     };
   }
@@ -50,6 +50,7 @@ function renderVerifyContractInspection(result: VerifyContractInspection): strin
   const lines = [`SDD verify contract for ${result.branch}`, 'decision'];
   lines.push(`- status=${result.status}`);
   lines.push(`- exists=${result.exists} tasks=${result.taskCount}`);
+  lines.push(`- based_on_tasks_contract_hash=${result.basedOnTasksContractHash ?? 'none'} current_tasks_contract_hash=${result.currentTasksContractHash ?? 'none'}`);
   lines.push(`- based_on_tasks_hash=${result.basedOnTasksHash ?? 'none'} current_tasks_hash=${result.currentTasksHash ?? 'none'}`);
   lines.push('evidence');
   lines.push(`- verify_path=${result.verifyPath}`);
@@ -63,7 +64,7 @@ function renderVerifyContractInspection(result: VerifyContractInspection): strin
     }
   }
   lines.push('next');
-  lines.push(result.status === 'PASS' ? '- sdd test task <task_id> --branch <branch>' : `- sdd verifies write --branch ${result.branch}${result.exists ? ' --force' : ''}`);
+  lines.push(result.status === 'PASS' ? '- sdd test task|batch|wave --branch <branch>' : `- sdd verifies write --branch ${result.branch}${result.exists ? ' --force' : ''}`);
   return lines.join('\n');
 }
 
@@ -88,7 +89,8 @@ function verifyContractFormatText(): string {
 contract: sdd-verify-doc-v1
 version: 1.0.0
 branch: <branch>
-based_on_tasks_hash: <current tasks hash>
+based_on_tasks_contract_hash: <current tasks contract hash>
+based_on_tasks_hash: <current tasks doc hash>
 \`\`\`
 
 Include a task verification matrix and verification rules. Runtime evidence remains in runtime.sqlite and branch evidence artifacts.`;

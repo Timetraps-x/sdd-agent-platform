@@ -1,6 +1,6 @@
-# 当前 Phase 7 代码架构分析
+# 当前 Phase 7 代码架构分析（历史参考）
 
-本文只分析当前代码已经实现的架构形态，范围是 Phase 7.9 完成后的现有模型、算法、数据结构、运行链路与边界。不把后续期望态作为主内容，也不把未实现的 subagent / handoff / 风险决策重构当作既有事实。
+> 本文保留 Phase 7.9 完成时的代码架构快照，用于历史溯源；当前事实以 `docs/architecture/sdd-agent-platform-architecture.md`、README、user guide 和源码为准。不要把本文中的 Phase 7 状态描述当作 Phase 8 之后的当前能力边界。
 
 ## 1. 当前总体架构分层
 
@@ -59,7 +59,7 @@ CLI command layer
 
 - 无 active workflow：推荐 `/sdd:spec`。
 - 有 blocking gap：推荐 `sdd tasks gaps`。
-- 最新 run 有 sync-back proposal：推荐 `sdd sync-back inspect`。
+- 最新 run 有 sync-back proposal：Phase 8.18 后普通路径推荐 `sdd ship --dry-run` 或 decision card；`sdd sync-back inspect` 仅作为诊断、恢复、旧 run replay 或兼容写回。
 - 否则推荐 inspect 第一个 pending task，或列出 tasks。
 
 ### 2.3 当前边界
@@ -337,9 +337,9 @@ Runtime store 当前是运行事实和 projection 的统一查询面，但没有
 
 命令执行层使用 `spawn`，支持 argv 和 shell 两种输入；输出捕获有 `MAX_CAPTURE_BYTES` 限制。
 
-### 8.3 当前边界
+### 8.3 后续修正状态
 
-当前 `/sdd:test` 已承担命令执行、测试证据 artifact、runtime test 表和 run-state evidence 更新。但 `next` 字段在 PASS 时仍返回 `sdd verify task ...`，见 `packages/core/src/verification/test-runtime.ts:184`，说明用户入口的 test+verify 合并尚未完全反映到内部流程和 CLI 文案。
+Phase 8 后续修正已将主用户路径收敛到 `sdd test task|batch|wave`：`/sdd:test` 承担命令执行、测试证据 artifact、runtime test 表、run-state evidence、acceptance coverage 和 workflow gate 判断；PASS 后的 next 不再返回低层 `sdd verify task`。`sdd verify task` 保留为兼容/诊断/旧 run replay 入口。
 
 ## 9. Verify / evidence / sync-back 当前位置
 
@@ -479,10 +479,10 @@ spawn subagent -> subagent isolated context -> background execution -> result su
    - command team 会检测 token pressure 并裁掉 optional roles。
    - ship readiness 有 token health gate。
 
-5. **test 与 verify 在内部仍分离。**
-   - `runSddTest()` 执行命令并收集 evidence。
-   - PASS 后的 next 仍指向 `sdd verify task`。
-   - goal verify / sync-back proposal 是另一段逻辑。
+5. **test 与 verify 的用户主路径已合并。**
+   - `runSddTest()` 执行命令、收集 evidence、判断 acceptance coverage，并记录 workflow gate decision。
+   - PASS 后 next 进入 `sdd ship --dry-run` 或策略要求的人工决策，不再要求普通用户执行 `sdd verify task`。
+   - `goal-verify` / `sync-back` 仍作为更深层证据检查、兼容诊断或回放路径存在。
 
 6. **workflow state 是推导视图，不是 active agent handoff state。**
    - 当前根据文档、run states 和 conflicts 推导 next command。

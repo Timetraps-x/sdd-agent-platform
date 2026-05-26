@@ -18,6 +18,10 @@ import { buildTaskRiskProfile } from '../task-risk-profile.js';
 import { inspectVerifyContract, type VerifyContractIssue, type VerifyContractStatus } from '../verification/verify-contract.js';
 import { evaluateLifecycleRiskDecisionForModel, inspectLifecycleRiskDecisionForModel, type LifecycleRiskConsumerDiagnostic } from '../risk.js';
 import { dependencyBlockingReasonsForTask } from '../workflow-state/dependencies.js';
+import { listRuntimeTestRuns, readRuntimeSyncBackDecision } from '../storage/runtime-store.js';
+import { readTaskEvidenceView, type TaskEvidenceView } from '../run-state/task-evidence.js';
+import type { CapabilityEvidenceClassification } from '../evidence-runtime.js';
+import { evaluateAndRecordWorkflowGateDecision } from '../workflow-gate/evidence-packet.js';
 
 export interface ResolvedTaskRun {
   runId: string;
@@ -28,6 +32,7 @@ export interface ResolvedTaskRun {
   explicitRunId: boolean;
   staleReasons: string[];
   affectedFileConflicts: WorkflowAffectedFileConflict[];
+  selectorRejectionReasons: string[];
 }
 
 export type SyncBackInspectionStatus = 'ready' | 'blocked' | 'applied';
@@ -36,6 +41,20 @@ export interface SyncBackApplyPolicy {
   mode: 'direct' | 'confirm';
   requiresApproval: boolean;
   reasons: string[];
+}
+
+export type SyncBackCapabilityReadinessStatus = 'not_recorded' | 'runtime_evidence_ready' | 'candidate_only' | 'blocked';
+
+export interface SyncBackCapabilityReadiness {
+  status: SyncBackCapabilityReadinessStatus;
+  authoritativeForApply: false;
+  requiredDomains: string[];
+  accepted: string[];
+  candidate: string[];
+  quarantined: string[];
+  diagnostic: string[];
+  blocked: string[];
+  reason: string;
 }
 
 export interface SyncBackApprovalCard {
@@ -54,6 +73,7 @@ export interface SyncBackApprovalCard {
     digestValid: boolean | null;
   };
   approval: SyncBackApplyPolicy;
+  capabilityReadiness: SyncBackCapabilityReadiness;
   blockers: string[];
   staleReasons: string[];
   affectedFileConflicts: Array<{
@@ -69,6 +89,7 @@ export interface SyncBackApprovalCard {
   verifyContractIssues: VerifyContractIssue[];
   staleVerifyRecoveryCommand: string | null;
   lifecycleRisk: LifecycleRiskConsumerDiagnostic;
+  workflowGateDecision: TaskEvidenceView['workflowGate']['latestDecision'];
 }
 
 export interface SyncBackInspection {
@@ -89,12 +110,15 @@ export interface SyncBackInspection {
   gaps: SddTaskGap[];
   applyPolicy: SyncBackApplyPolicy;
   approvalCard: SyncBackApprovalCard;
+  capabilityReadiness: SyncBackCapabilityReadiness;
   staleReasons: string[];
   affectedFileConflicts: WorkflowAffectedFileConflict[];
   verifyContractStatus: VerifyContractStatus;
   verifyContractIssues: VerifyContractIssue[];
   staleVerifyRecoveryCommand: string | null;
   lifecycleRisk: LifecycleRiskConsumerDiagnostic;
+  workflowGateDecision: TaskEvidenceView['workflowGate']['latestDecision'];
+  taskEvidenceView: TaskEvidenceView;
 }
 
 export async function resolveTaskRun(projectRoot: string, options: { runId?: string; branch?: string; taskId: string }): Promise<ResolvedTaskRun> {
@@ -119,7 +143,8 @@ export async function resolveTaskRun(projectRoot: string, options: { runId?: str
       task: inspected.task,
       explicitRunId: true,
       staleReasons: await runDocumentStaleReasons(projectRoot, state, model),
-      affectedFileConflicts: await affectedFileConflictsForRun(projectRoot, state)
+      affectedFileConflicts: await affectedFileConflictsForRun(projectRoot, state),
+      selectorRejectionReasons: []
     };
   }
 
@@ -129,19 +154,27 @@ export async function resolveTaskRun(projectRoot: string, options: { runId?: str
     taskId: options.taskId
   });
   const inspected = inspectSddTask(workflow.model, options.taskId);
-  const candidate = workflow.latestRunsByTask.find((entry) => entry.taskId === options.taskId);
-  if (!candidate || !workflow.latestRunState) {
+  const selection = workflow.latestEligibleRunsByTask.find((entry) => entry.taskId === options.taskId);
+  const candidate = selection?.selected ?? selection?.rejected[0] ?? null;
+  if (!candidate) {
     throw new Error(`No eligible run found for ${workflow.context.partition}/${options.taskId}. Run sdd do task ${options.taskId} first, or pass --run <run_id>.`);
   }
+  const state = selection?.selected && workflow.latestRunState && selection.selected.runId === workflow.latestRunState.runId
+    ? workflow.latestRunState
+    : await readRunState(projectRoot, candidate.runId);
+  if (!state) {
+    throw new Error(`Run state ${candidate.runId} is unavailable for ${workflow.context.partition}/${options.taskId}. Pass --run <run_id> or rerun the task.`);
+  }
   return {
-    runId: workflow.latestRunState.runId,
-    state: workflow.latestRunState,
+    runId: state.runId,
+    state,
     context: workflow.context,
     model: workflow.model,
     task: inspected.task,
     explicitRunId: false,
-    staleReasons: await runDocumentStaleReasons(projectRoot, workflow.latestRunState, workflow.model),
-    affectedFileConflicts: workflow.affectedFileConflicts
+    staleReasons: await runDocumentStaleReasons(projectRoot, state, workflow.model),
+    affectedFileConflicts: workflow.affectedFileConflicts,
+    selectorRejectionReasons: selection?.selected ? [] : candidate.reasons
   };
 }
 
@@ -155,8 +188,17 @@ export async function inspectSyncBack(projectRoot: string, options: { runId?: st
   const branch = resolved.context.partition;
   const state = resolved.state;
   const model = resolved.model;
+  const syncBackDecision = await readRuntimeSyncBackDecision(projectRoot, state.runId, taskId);
+  const taskEvidenceView = await readTaskEvidenceView(projectRoot, { branch, taskId });
+  const workflowGateDecision = (await evaluateAndRecordWorkflowGateDecision(projectRoot, { branch, taskId, runId: state.runId, decisionKind: 'sync_back' })).decision;
   const inspected = inspectSddTask(model, taskId);
   const reasons: string[] = [];
+  if (workflowGateDecision.status === 'BLOCKED') {
+    reasons.push(...syncBackWorkflowGateReasons(workflowGateDecision, resolved.explicitRunId));
+  }
+  if (workflowGateDecision.status === 'HUMAN_REQUIRED') {
+    reasons.push(...workflowGateDecision.reasons.map((reason) => `Workflow gate requires human decision before sync-back: ${reason}`));
+  }
   const markdownTask = inspected.task;
   const taskGaps = inspected.gaps;
   if (!inspected.task) {
@@ -168,6 +210,9 @@ export async function inspectSyncBack(projectRoot: string, options: { runId?: st
   for (const reason of resolved.staleReasons) {
     reasons.push(reason);
   }
+  for (const reason of resolved.selectorRejectionReasons) {
+    reasons.push(reason);
+  }
   for (const conflict of resolved.affectedFileConflicts) {
     reasons.push(`Affected file ${conflict.file} is active in run ${conflict.runId} for ${conflict.partition}/${conflict.taskId}.`);
   }
@@ -175,8 +220,8 @@ export async function inspectSyncBack(projectRoot: string, options: { runId?: st
   const verifyContract = await inspectVerifyContract(projectRoot, { branch, branchSource: 'cli_option' });
   const blockingVerifyIssues = verifyContract.status === 'PASS' ? [] : verifyContract.issues;
   const staleVerifyRecoveryCommand = verifyContract.status === 'PASS' ? null : `sdd verifies write --branch ${branch} --force && sdd sync-back inspect ${state.runId} --branch ${branch} --task ${taskId}`;
-  const proposalPath = state.syncBack.proposalPath;
-  const expectedProposalDigest = state.syncBack.proposalDigest ?? null;
+  const proposalPath = syncBackDecision?.proposalPath ?? state.syncBack.proposalPath;
+  const expectedProposalDigest = syncBackDecision?.proposalDigest ?? state.syncBack.proposalDigest ?? null;
   let proposal: string | null = null;
   let proposalDigestValid: boolean | null = null;
   if (!proposalPath) {
@@ -215,7 +260,10 @@ export async function inspectSyncBack(projectRoot: string, options: { runId?: st
     applyPolicy = requireSyncBackApproval(applyPolicy, `Current Git branch is ${resolved.context.currentGitBranch}, but run ${state.runId} belongs to ${state.gitBranch}.`);
   }
 
-  const status: SyncBackInspectionStatus = state.syncBack.status === 'applied' ? 'applied' : reasons.length === 0 ? 'ready' : 'blocked';
+  const capabilityReadiness = await inspectSyncBackCapabilityReadiness(projectRoot, state.runId, taskId, state.validation.status);
+  const capabilityReadinessReasons = syncBackCapabilityReadinessReasons(capabilityReadiness);
+  reasons.push(...capabilityReadinessReasons);
+  const status: SyncBackInspectionStatus = (syncBackDecision?.status ?? state.syncBack.status) === 'applied' ? 'applied' : reasons.length === 0 ? 'ready' : 'blocked';
   const artifacts = state.validation.evidence.length > 0 ? state.validation.evidence : state.artifacts.map((artifact) => artifact.path);
   const gaps = [...taskGaps, ...runtimeGaps];
 
@@ -236,6 +284,7 @@ export async function inspectSyncBack(projectRoot: string, options: { runId?: st
     artifacts,
     gaps,
     applyPolicy,
+    capabilityReadiness,
     approvalCard: buildSyncBackApprovalCard({
       runId: state.runId,
       branch,
@@ -252,14 +301,18 @@ export async function inspectSyncBack(projectRoot: string, options: { runId?: st
       verifyContractStatus: verifyContract.status,
       verifyContractIssues: blockingVerifyIssues,
       staleVerifyRecoveryCommand,
-      lifecycleRisk
+      lifecycleRisk,
+      capabilityReadiness,
+      workflowGateDecision
     }),
     staleReasons: resolved.staleReasons,
     affectedFileConflicts: resolved.affectedFileConflicts,
     verifyContractStatus: verifyContract.status,
     verifyContractIssues: blockingVerifyIssues,
     staleVerifyRecoveryCommand,
-    lifecycleRisk
+    lifecycleRisk,
+    workflowGateDecision,
+    taskEvidenceView
   };
 }
 
@@ -280,6 +333,8 @@ function buildSyncBackApprovalCard(input: {
   verifyContractIssues: VerifyContractIssue[];
   staleVerifyRecoveryCommand: string | null;
   lifecycleRisk: LifecycleRiskConsumerDiagnostic;
+  capabilityReadiness: SyncBackCapabilityReadiness;
+  workflowGateDecision: TaskEvidenceView['workflowGate']['latestDecision'];
 }): SyncBackApprovalCard {
   return {
     contract: 'sdd-sync-back-approval-card-v1',
@@ -297,6 +352,7 @@ function buildSyncBackApprovalCard(input: {
       digestValid: input.proposalDigestValid
     },
     approval: input.applyPolicy,
+    capabilityReadiness: input.capabilityReadiness,
     blockers: input.reasons,
     staleReasons: input.staleReasons,
     affectedFileConflicts: input.affectedFileConflicts.map((conflict) => ({
@@ -311,8 +367,16 @@ function buildSyncBackApprovalCard(input: {
     verifyContractIssues: input.verifyContractIssues,
     staleVerifyRecoveryCommand: input.staleVerifyRecoveryCommand,
     lifecycleRisk: input.lifecycleRisk,
+    workflowGateDecision: input.workflowGateDecision,
     nextAction: syncBackApprovalNextAction(input.status, input.applyPolicy, input.runId, input.branch, input.taskId, input.staleVerifyRecoveryCommand, input.proposalPath)
   };
+}
+
+function syncBackWorkflowGateReasons(decision: NonNullable<TaskEvidenceView['workflowGate']['latestDecision']>, explicitRunId: boolean): string[] {
+  return decision.hardBlocks
+    .filter((check) => check.code !== 'stale_documents' && check.code !== 'contract_hash_mismatch')
+    .filter((check) => !(explicitRunId && check.code === 'run_rejected'))
+    .map((check) => `Workflow gate blocked sync-back: ${check.code}: ${check.message}`);
 }
 
 function syncBackApprovalRisk(status: SyncBackInspectionStatus, applyPolicy: SyncBackApplyPolicy): SyncBackApprovalCard['risk'] {
@@ -422,6 +486,75 @@ function syncBackTaskLifecycleRiskReasons(branch: string, model: SddTaskModel, t
     return [`Lifecycle risk blocks sync-back for ${task.id}: ${decision.reasons.join(' ')}`];
   }
   return [];
+}
+
+async function inspectSyncBackCapabilityReadiness(projectRoot: string, runId: string, taskId: string, validationStatus: string): Promise<SyncBackCapabilityReadiness> {
+  const testRuns = await listRuntimeTestRuns(projectRoot, runId);
+  const latest = testRuns.find((run) => run.taskId === taskId);
+  const evidence = capabilityEvidenceFromPayload(latest?.payload);
+  if (evidence.length === 0) {
+    return {
+      status: 'not_recorded',
+      authoritativeForApply: false,
+      requiredDomains: [],
+      accepted: [],
+      candidate: [],
+      quarantined: [],
+      diagnostic: [],
+      blocked: [],
+      reason: 'No capability evidence classification was recorded for this sync-back candidate; apply readiness still depends on accepted runtime validation evidence.'
+    };
+  }
+  const professional = evidence.filter((item) => item.source === 'professional_capability');
+  const blockingEvidence = evidence.filter(isSyncBackBlockingCapabilityEvidence);
+  const readiness: SyncBackCapabilityReadiness = {
+    status: 'candidate_only',
+    authoritativeForApply: false,
+    requiredDomains: uniqueStrings(professional.map((item) => item.domainOrSourceId)),
+    accepted: evidenceNames(evidence, 'accepted'),
+    candidate: evidenceNames(evidence, 'candidate'),
+    quarantined: evidenceNames(evidence, 'quarantined'),
+    diagnostic: evidenceNames(evidence, 'diagnostic'),
+    blocked: evidenceNames(blockingEvidence, 'blocked'),
+    reason: 'Capability evidence is advisory for sync-back; task completion writeback is governed by accepted runtime validation evidence and apply policy.'
+  };
+  if (readiness.blocked.length > 0) {
+    return { ...readiness, status: 'blocked', reason: 'Blocked capability sources cannot authorize sync-back apply.' };
+  }
+  if (validationStatus === 'pass') {
+    return { ...readiness, status: 'runtime_evidence_ready', reason: 'Runtime validation evidence is accepted; capability evidence remains advisory and cannot mark completion by itself.' };
+  }
+  return readiness;
+}
+
+function syncBackCapabilityReadinessReasons(readiness: SyncBackCapabilityReadiness): string[] {
+  return readiness.status === 'blocked' ? [readiness.reason] : [];
+}
+
+function isSyncBackBlockingCapabilityEvidence(item: CapabilityEvidenceClassification): boolean {
+  return item.class === 'blocked' && (item.source === 'professional_capability' || item.acceptanceRefs.length > 0);
+}
+
+function capabilityEvidenceFromPayload(payload: unknown): CapabilityEvidenceClassification[] {
+  if (!isRecord(payload) || !Array.isArray(payload.capabilityEvidence)) {
+    return [];
+  }
+  return payload.capabilityEvidence.filter(isCapabilityEvidenceClassification);
+}
+
+function isCapabilityEvidenceClassification(value: unknown): value is CapabilityEvidenceClassification {
+  return isRecord(value)
+    && (value.class === 'accepted' || value.class === 'candidate' || value.class === 'quarantined' || value.class === 'diagnostic' || value.class === 'blocked')
+    && (value.source === 'professional_capability' || value.source === 'external_source' || value.source === 'runtime_diagnostic')
+    && typeof value.domainOrSourceId === 'string';
+}
+
+function evidenceNames(evidence: CapabilityEvidenceClassification[], evidenceClass: CapabilityEvidenceClassification['class']): string[] {
+  return uniqueStrings(evidence.filter((item) => item.class === evidenceClass).map((item) => `${item.source}:${item.domainOrSourceId}`));
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values)].sort((left, right) => left.localeCompare(right));
 }
 
 function deriveSyncBackApplyPolicy(state: RunState, task: SddTask | null): SyncBackApplyPolicy {

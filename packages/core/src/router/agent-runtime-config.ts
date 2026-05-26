@@ -9,8 +9,10 @@ import type {
   AgentRuntimeAdapterMapping,
   AgentRuntimeRoutingRule,
   CapabilityReuseDecision,
+  CapabilitySourceAllowedEvidenceType,
   CapabilitySourceCatalogEntry,
   CapabilitySourceKind,
+  CapabilitySourceQuarantineStatus,
   ProjectAgentRuntimeConfig,
   SkillCapabilityContract,
   SkillCapabilityEvidenceType,
@@ -80,18 +82,27 @@ function parseAgentRuntimeSkillCapabilities(lines: string[]): SkillCapabilityCon
 }
 
 function parseAgentRuntimeCapabilitySources(lines: string[]): CapabilitySourceCatalogEntry[] {
-  return parseYamlObjectList(lines).map((object) => ({
-    version: CAPABILITY_SOURCE_CATALOG_VERSION,
-    id: object.scalars.id ?? '',
-    name: object.scalars.name ?? object.scalars.id ?? '',
-    kind: capabilitySourceKindField(object.scalars.kind),
-    sourceRef: object.scalars.source_ref ?? '',
-    reuseDecision: reuseDecisionField(object.scalars.reuse_decision),
-    quarantineRequired: booleanValue(object.scalars.quarantine_required, true),
-    allowedUse: object.scalars.allowed_use ?? '',
-    attribution: object.scalars.attribution ?? '',
-    rationale: object.scalars.rationale ?? ''
-  }));
+  return parseYamlObjectList(lines).map((object) => {
+    const quarantineRequired = booleanValue(object.scalars.quarantine_required, true);
+    return {
+      version: CAPABILITY_SOURCE_CATALOG_VERSION,
+      id: object.scalars.id ?? '',
+      name: object.scalars.name ?? object.scalars.id ?? '',
+      kind: capabilitySourceKindField(object.scalars.kind),
+      sourceRef: object.scalars.source_ref ?? '',
+      reuseDecision: reuseDecisionField(object.scalars.reuse_decision),
+      quarantineRequired,
+      quarantineStatus: capabilitySourceQuarantineStatusField(object.scalars.quarantine_status, quarantineRequired ? 'required' : 'not_required'),
+      permissionModel: listField(object, 'permission_model', []),
+      provenanceRequirements: listField(object, 'provenance_requirements', []),
+      hostCompatibility: listField(object, 'host_compatibility', []),
+      allowedEvidenceTypes: listField(object, 'allowed_evidence_types', []).map(capabilitySourceAllowedEvidenceTypeField),
+      forbiddenAuthority: listField(object, 'forbidden_authority', []),
+      allowedUse: object.scalars.allowed_use ?? '',
+      attribution: object.scalars.attribution ?? '',
+      rationale: object.scalars.rationale ?? ''
+    };
+  });
 }
 
 function parseAgentRuntimeAliases(lines: string[]): Record<string, string> {
@@ -266,6 +277,14 @@ function skillCapabilityEvidenceTypeField(value: string | undefined): SkillCapab
 
 function capabilitySourceKindField(value: string | undefined): CapabilitySourceKind {
   return value === 'native_host' || value === 'mcp_tool' || value === 'open_source_material' || value === 'mechanism_reference' || value === 'future_adapter' || value === 'project_material' ? value : 'project_material';
+}
+
+function capabilitySourceQuarantineStatusField(value: string | undefined, fallback: CapabilitySourceQuarantineStatus): CapabilitySourceQuarantineStatus {
+  return value === 'not_required' || value === 'required' || value === 'quarantined' || value === 'denied' ? value : fallback;
+}
+
+function capabilitySourceAllowedEvidenceTypeField(value: string): CapabilitySourceAllowedEvidenceType {
+  return value === 'none' || value === 'candidate_evidence' || value === 'command_output' || value === 'browser_snapshot' || value === 'design_context' || value === 'execution_record' || value === 'external_reference' ? value : 'candidate_evidence';
 }
 
 function agentRouterCategoryField(value: string | undefined): AgentRouterCategory | null {

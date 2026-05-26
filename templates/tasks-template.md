@@ -53,6 +53,11 @@ plan_refs:
   - "§7 State / Data Design"
 affected_files:
   - path/to/file
+change_surface: frontend_only | backend_only | full_stack | docs_only | config_only | unknown
+implementation_wave: wave-1
+validation_batch: validation-batch-1
+validation_timing: task_end | batch_end | wave_end
+requires_verify_before_next: true | false
 validation:
   - command string
 risk: []
@@ -94,8 +99,11 @@ Forbidden scope:
 - Required artifacts created and validated when required by risk.
 - Review artifact is PASS or PASS_WITH_GAPS with explicit gap handling.
 - Validation artifact covers all acceptance refs.
+- Validation timing is explicit: `task_end` validates immediately; `batch_end` / `wave_end` groups implemented tasks before `/sdd:test`.
+- `requires_verify_before_next` is `true` for strict/high-risk tasks and `false` only when sequential accumulation is safe.
 - Validation commands pass or unavailable reason is explicit.
-- `sdd verify task` produces PASS or PASS_WITH_GAPS with sync-back proposal.
+- Frontend-only tasks (`change_surface: frontend_only`, JSP/static assets/client UI files only) must not declare Maven/Gradle backend build commands; use frontend-appropriate checks, dev-server/manual page evidence, lint/typecheck, or explicit unavailable reason.
+- `/sdd:test` consumes the current verify contract and must not create or refresh it.
 - No untracked scope expansion.
 
 #### Evidence Expectations
@@ -109,7 +117,7 @@ Forbidden scope:
 
 #### Implementation Notes
 
-Reserved for approved sync-back notes and artifact links.
+Reserved for approved implementation notes, decision-card notes, and artifact links; sync-back notes appear here only after explicit diagnostic/recovery apply.
 
 ## 4. Dependency Notes
 

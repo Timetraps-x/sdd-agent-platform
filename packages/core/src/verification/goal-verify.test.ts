@@ -255,7 +255,7 @@ test('runGoalVerify maps validation evidence to acceptance and writes sync-back 
     assert.equal(inspection.taskRunEvidence.invocationLedger.some((entry) => entry.kind === 'artifact_hash' && entry.ref === 'artifacts/sync-back-proposal.md'), true);
     assert.equal(status.latestRun?.runId, state.runId);
     assert.equal(status.tasks.pending, 1);
-    assert.equal(status.recommendedNextCommand, 'sdd sync-back inspect --branch feature --task T1');
+    assert.equal(status.recommendedNextCommand, 'sdd ship --branch feature --dry-run');
     assert.equal(syncBack.status, 'ready');
     assert.equal(syncBack.markdownStatus, 'pending');
     assert.match(syncBack.proposal ?? '', /status: verified/);

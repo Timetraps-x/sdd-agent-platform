@@ -8,6 +8,10 @@
 - generated_by: `/sdd:tasks` workflow instructions (`sdd instructions tasks --json`, `sdd tasks format`)
 - status: proposed task execution/evidence contract
 
+## Current execution note
+
+The PHASE8-* task list below records the completed runtime convergence foundation. Active post-foundation Phase 8 work is tracked in `phase8.3-tasks.md` through `phase8.19-tasks.md`: 8.3-8.12 covers professional capability runtime, workflow UX, memory authority, and task-centric evidence; 8.13-8.18 covers workflow ownership, semantic hashes, durable gaps, agent-team/advisor substrate, hybrid gates, validation waves, migration, and Phase 9 readiness; 8.19 covers `/sdd:tasks -> /sdd:do -> /sdd:test` sequential accumulate and batch validation orchestration. Do not reuse the completed PHASE8-* tasks as the execution boundary for the newer 8.x sequence.
+
 ## Delivery Map
 
 | Wave | Goal | Tasks |

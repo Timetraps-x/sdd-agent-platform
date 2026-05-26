@@ -7,6 +7,7 @@ import path from 'node:path';
 import { initProject } from '../config/init-project.js';
 import { doctor } from '../doctor/doctor.js';
 import { graphTaskMarkdown, harnessTaskMarkdown, writeBranchDocs } from '../test-support/fixtures.js';
+import { writeVerifyContract } from '../verification/verify-contract.js';
 import { inspectTaskGraph } from './task-graph.js';
 
 test('task graph planner builds dependency and file overlap graph', async () => {
@@ -14,6 +15,7 @@ test('task graph planner builds dependency and file overlap graph', async () => 
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', `# Tasks\n\n${graphTaskMarkdown('G1', [], ['src/a.ts'], [])}\n${graphTaskMarkdown('G2', ['G1'], ['./src/a.ts', 'src/b.ts'], ['security'])}`);
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const graph = await inspectTaskGraph(root, { branch: 'master' });
 

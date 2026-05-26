@@ -11,11 +11,15 @@ import { buildAgentSkillRuntimeRegistry } from './runtime-registry.js';
 import { buildTeamModePolicy, resolveTeamModeActivation } from './team-mode.js';
 import { matchRoutingRules } from './routing-rules.js';
 import { chooseRecommendedProfile, deriveAllowedProfiles, toAgentProfileId } from './profile-resolution.js';
-import { adapterMappingForProfile, buildRejectedProfiles, buildToolPermissionSpec, modelPolicyForProfile, quarantineWarningsForSources, routeCategory, routeRegistrySources, selectRequiredSkillCapabilities } from './route-projection.js';
+import { adapterMappingForProfile, buildAgentCapabilityRouteDecision, buildRejectedProfiles, buildToolPermissionSpec, modelPolicyForProfile, quarantineWarningsForSources, routeCategory, routeRegistrySources, selectRequiredSkillCapabilities } from './route-projection.js';
 import { lifecycleAutonomyCeilingFromDecision, ensureLifecycleRiskDecision } from '../orchestration/runtime.js';
 import { taskAutonomyCeiling } from './risk-policy.js';
 import { evaluateTaskWorkflowGate } from '../risk.js';
 import { nextDependencyTaskId, resolveTaskDependencyReadiness } from '../workflow-state/dependencies.js';
+import { selectLatestEligibleRunsByTask, type LatestEligibleRunSelection } from '../workflow-state/latest-eligible-run.js';
+import { readAllRunStates } from '../run-state/run-state.js';
+import type { RunState, RunStateTaskRuntime } from '../run-state/model.js';
+import { inspectAgentCapabilityCatalog } from '../registries/agent-capability-catalog.js';
 import type {
   AgentRouterDecision,
   TeamModePolicy
@@ -46,10 +50,14 @@ export async function routeSddTask(projectRoot: string, options: { taskId: strin
   const routeStart = Date.now();
   const routeStartedAt = new Date(routeStart).toISOString();
   const registry = await buildAgentSkillRuntimeRegistry(projectRoot);
+  const capabilityCatalog = await inspectAgentCapabilityCatalog(projectRoot);
   profileSpans.push(runtimeProfileSpan('agent_runtime_registry', routeStart));
   const branchStart = Date.now();
-  const branch = options.branch ?? (await resolveSddContext(projectRoot)).branch;
+  const context = await resolveSddContext(projectRoot, { branch: options.branch, branchSource: options.branch ? 'cli_option' : undefined });
+  const branch = context.partition;
   const model = await parseSddBranch(projectRoot, branch);
+  const states = await readAllRunStates(projectRoot);
+  const runtimeByTask = latestRuntimeTaskStates(selectLatestEligibleRunsByTask({ states, model, partition: branch, currentGitBranch: context.currentGitBranch }), states);
   profileSpans.push(runtimeProfileSpan('document_parse', branchStart));
   const cacheKey = routeCacheKey({ taskId: options.taskId, branch, agent: options.agent ?? null, teamModeActivation: resolveTeamModeActivation(options, 'auto'), approved: options.approved, documents: model.documents });
   const cachedDecision = options.cache ? await readRouteCache<AgentRouterDecision>(projectRoot, cacheKey) : null;
@@ -73,9 +81,9 @@ export async function routeSddTask(projectRoot: string, options: { taskId: strin
   const lifecycleBlockedReason = workflowGate.blocksRoute
     ? workflowGate.primaryReason
     : null;
-  const dependencyReadiness = task ? resolveTaskDependencyReadiness(model, options.taskId) : null;
+  const dependencyReadiness = task ? resolveTaskDependencyReadiness(model, options.taskId, { runtimeByTask }) : null;
   const dependencyBlockedReason = dependencyReadiness?.blockingReasons[0] ?? null;
-  const dependencyTaskId = task ? nextDependencyTaskId(model, options.taskId) : null;
+  const dependencyTaskId = task ? nextDependencyTaskId(model, options.taskId, { runtimeByTask }) : null;
   const taskRecommendedProfile = task && !blockingGap && !dependencyBlockedReason && !lifecycleBlockedReason ? chooseRecommendedProfile(task, allowedProfiles, registry, matchedRules) : null;
   const recommendedProfile = dependencyBlockedReason || lifecycleBlockedReason ? null : delegatedProfile ?? taskRecommendedProfile;
   const category = task ? routeCategory(task, blockingGap, allowedProfiles, matchedRules) : 'blocked';
@@ -87,6 +95,7 @@ export async function routeSddTask(projectRoot: string, options: { taskId: strin
   const routedCategory = blockedReason ? 'blocked' : category;
   const registrySources = routeRegistrySources(registry, recommendedProfile, requiredCapabilities);
   const adapterMapping = recommendedProfile ? adapterMappingForProfile(registry, recommendedProfile) : null;
+  const capabilityDecision = buildAgentCapabilityRouteDecision(task ?? null, routedCategory, autonomyCeiling, registry, capabilityCatalog);
   const decision: AgentRouterDecision = {
     version: AGENT_ROUTER_CONTRACT_VERSION,
     taskId: options.taskId,
@@ -116,7 +125,8 @@ export async function routeSddTask(projectRoot: string, options: { taskId: strin
     primaryReason: workflowGate.primaryReason,
     requiredArtifacts: task?.requiredArtifacts ?? [],
     blockedReason,
-    nextAction: routeNextAction({ taskId: options.taskId, taskExists: Boolean(task), hasBlockingGap: Boolean(blockingGap), dependencyTaskId, workflowGateNextAction: workflowGate.nextAction, recommendedProfile, requiredCapabilities }),
+    nextAction: routeNextAction({ taskId: options.taskId, taskExists: Boolean(task), hasBlockingGap: Boolean(blockingGap), dependencyTaskId, blockedReason, workflowGateNextAction: workflowGate.nextAction, recommendedProfile, requiredCapabilities }),
+    capabilityDecision,
     registrySources,
     resolvedAliases: profileSelection.resolvedAliases,
     routingRuleHits: matchedRules.map((rule) => rule.id),
@@ -135,11 +145,28 @@ export async function routeSddTask(projectRoot: string, options: { taskId: strin
   return decision;
 }
 
+function latestRuntimeTaskStates(selections: LatestEligibleRunSelection[], states: RunState[]): Map<string, RunStateTaskRuntime> {
+  const stateByRunId = new Map(states.map((state) => [state.runId, state]));
+  const result = new Map<string, RunStateTaskRuntime>();
+  for (const selection of selections) {
+    const selected = selection.selected;
+    if (!selected) {
+      continue;
+    }
+    const taskState = stateByRunId.get(selected.runId)?.tasks[selected.taskId];
+    if (taskState) {
+      result.set(selected.taskId, taskState);
+    }
+  }
+  return result;
+}
+
 function routeNextAction(input: {
   taskId: string;
   taskExists: boolean;
   hasBlockingGap: boolean;
   dependencyTaskId: string | null;
+  blockedReason: string | null;
   workflowGateNextAction: string;
   recommendedProfile: string | null;
   requiredCapabilities: string[];
@@ -151,7 +178,9 @@ function routeNextAction(input: {
     return `Fix task gaps before routing ${input.taskId}.`;
   }
   if (input.dependencyTaskId) {
-    return `Complete and sync-back ${input.dependencyTaskId} before routing ${input.taskId}.`;
+    return input.blockedReason?.includes('has not passed required verification')
+      ? `Run sdd test task ${input.dependencyTaskId} before routing ${input.taskId}.`
+      : `Run sdd do task ${input.dependencyTaskId} before routing ${input.taskId}.`;
   }
   if (input.workflowGateNextAction) {
     return input.workflowGateNextAction;
