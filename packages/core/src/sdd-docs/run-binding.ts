@@ -1,8 +1,10 @@
+import path from 'node:path';
 import { appendEvent } from '../run-state/events.js';
 import { readRunState, writeRunState } from '../run-state/run-state.js';
 import type { RunDocumentSnapshot, RunState } from '../run-state/model.js';
 import type { ContextResolverContract } from './context.js';
 import type { SddTask, SddTaskModel } from './task-parser.js';
+import { getEvidenceDir } from '../runtime-paths.js';
 
 export async function bindRunStateToTask(projectRoot: string, state: RunState, context: ContextResolverContract, model: SddTaskModel, task: SddTask | null, taskId: string): Promise<RunState> {
   if (state.partition && state.partition !== context.partition) {
@@ -22,7 +24,8 @@ export async function bindRunStateToTask(projectRoot: string, state: RunState, c
     gitBranch: context.rawBranch,
     taskId,
     affectedFiles: task?.affectedFiles ?? state.affectedFiles,
-    documentSnapshot: documentSnapshotFromModel(model)
+    documentSnapshot: documentSnapshotFromModel(model),
+    artifactRoot: path.relative(projectRoot, getEvidenceDir(projectRoot, context.partition))
   };
   await writeRunState(projectRoot, nextState);
   await appendEvent(projectRoot, state.runId, {
@@ -57,7 +60,8 @@ export async function bindRunStateToTaskContext(projectRoot: string, state: RunS
     partition: context.partition,
     gitBranch: context.rawBranch,
     affectedFiles: [...new Set([...state.affectedFiles, ...(task?.affectedFiles ?? [])])],
-    documentSnapshot: documentSnapshotFromModel(model)
+    documentSnapshot: documentSnapshotFromModel(model),
+    artifactRoot: path.relative(projectRoot, getEvidenceDir(projectRoot, context.partition))
   };
   await writeRunState(projectRoot, nextState);
   await appendEvent(projectRoot, state.runId, {
@@ -80,7 +84,12 @@ export function documentSnapshotFromModel(model: SddTaskModel): RunDocumentSnaps
     specHash: model.documents.specHash ?? null,
     planHash: model.documents.planHash ?? null,
     tasksHash: model.documents.tasksHash ?? null,
+    specContractHash: model.documents.specContractHash ?? null,
+    planContractHash: model.documents.planContractHash ?? null,
+    tasksContractHash: model.documents.tasksContractHash ?? null,
     planBasedOnSpecHash: model.documents.planBasedOnSpecHash ?? null,
-    tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null
+    tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null,
+    planBasedOnSpecContractHash: model.documents.planBasedOnSpecContractHash ?? null,
+    tasksBasedOnPlanContractHash: model.documents.tasksBasedOnPlanContractHash ?? null
   };
 }

@@ -1,12 +1,11 @@
-import { readdir, readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { TASK_RUN_EVIDENCE_CONTRACT_VERSION } from '../contracts.js';
-import { getAgentExecutionsDir, getTeamSessionsDir, getWorkerRuntimesDir } from '../runtime-paths.js';
-import { exists } from '../storage/json-io.js';
+import { listAgentExecutionRecords as listRuntimeBackedAgentExecutionRecords, listTeamSessionRecords as listRuntimeBackedTeamSessionRecords } from '../execution/agent-execution-records.js';
+import { listResidentWorkerRuntimeRecords as listRuntimeBackedResidentWorkerRuntimeRecords } from '../execution/resident-worker.js';
 import type { ArtifactIndexEntry, InvocationLedgerEntry, RunState, RunStateArtifactIngestionRecord, RunStateWorktreeLifecycleRecord, RunStatus, RunSummary, RuntimeEvent } from './model.js';
 import { readRunEvents } from './events.js';
 import { listInvocationLedgerEntries } from './invocation-ledger.js';
 import { readRunState, summarizeRunState } from './run-state.js';
+import { readTaskEvidenceView, type TaskEvidenceView } from './task-evidence.js';
 
 export interface TaskRunEvidenceGap {
   type: string;
@@ -26,7 +25,7 @@ export interface AgentExecutionRecordView {
   artifacts: string[];
   toolPermission: { profile?: string } | null;
   routeId: string;
-  routeDecision: { recommendedProfile?: string };
+  routeDecision: { recommendedProfile?: string | null };
   createdAt: string;
   [key: string]: unknown;
 }
@@ -84,6 +83,7 @@ export interface RunInspection {
   syncBack: RunState['syncBack'];
   tasks: Record<string, unknown>;
   taskRunEvidence: TaskRunEvidenceContract;
+  taskEvidenceView: TaskEvidenceView | null;
   agentExecutions: AgentExecutionRecordView[];
   invocationLedger: InvocationLedgerEntry[];
   teamSessions: TeamSessionRecordView[];
@@ -94,11 +94,15 @@ export async function inspectRun(projectRoot: string, runId: string): Promise<Ru
   const state = await readRunState(projectRoot, runId);
   const [events, agentExecutions, teamSessions, workerRuntimes, invocationLedger] = await Promise.all([
     readRunEvents(projectRoot, runId),
-    listAgentExecutionRecords(projectRoot, runId),
-    listTeamSessionRecords(projectRoot, runId),
-    listResidentWorkerRuntimeRecords(projectRoot, runId),
+    listRuntimeBackedAgentExecutionRecords(projectRoot, runId),
+    listRuntimeBackedTeamSessionRecords(projectRoot, runId),
+    listRuntimeBackedResidentWorkerRuntimeRecords(projectRoot, runId),
     listInvocationLedgerEntries(projectRoot, runId)
   ]);
+  const agentExecutionViews = agentExecutions.map((record) => ({ ...record }) as AgentExecutionRecordView);
+  const teamSessionViews = teamSessions.map((record) => ({ ...record }) as TeamSessionRecordView);
+  const workerRuntimeViews = workerRuntimes.map((record) => ({ ...record }) as ResidentWorkerRuntimeRecordView);
+  const taskEvidenceView = state.partition && state.taskId ? await readTaskEvidenceView(projectRoot, { branch: state.partition, taskId: state.taskId }) : null;
   return {
     summary: summarizeRunState(state),
     state,
@@ -110,55 +114,16 @@ export async function inspectRun(projectRoot: string, runId: string): Promise<Ru
     worktrees: Object.values(state.worktrees ?? {}),
     validation: state.validation,
     syncBack: state.syncBack,
-    taskRunEvidence: buildTaskRunEvidence(state, events, agentExecutions, teamSessions, workerRuntimes, invocationLedger),
+    taskRunEvidence: buildTaskRunEvidence(state, events, agentExecutionViews, teamSessionViews, workerRuntimeViews, invocationLedger),
+    taskEvidenceView,
     tasks: state.tasks,
-    agentExecutions,
-    teamSessions,
-    workerRuntimes,
+    agentExecutions: agentExecutionViews,
+    teamSessions: teamSessionViews,
+    workerRuntimes: workerRuntimeViews,
     invocationLedger
   };
 }
 
-async function listAgentExecutionRecords(projectRoot: string, runId: string): Promise<AgentExecutionRecordView[]> {
-  const recordsDir = getAgentExecutionsDir(projectRoot, runId);
-  if (!await exists(recordsDir)) {
-    return [];
-  }
-  const records = await readJsonRecords<AgentExecutionRecordView>(recordsDir);
-  return records.sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.executionId.localeCompare(right.executionId));
-}
-
-async function listTeamSessionRecords(projectRoot: string, runId: string): Promise<TeamSessionRecordView[]> {
-  const recordsDir = getTeamSessionsDir(projectRoot, runId);
-  if (!await exists(recordsDir)) {
-    return [];
-  }
-  const records = await readJsonRecords<TeamSessionRecordView>(recordsDir);
-  return records.sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.teamId.localeCompare(right.teamId));
-}
-
-async function listResidentWorkerRuntimeRecords(projectRoot: string, runId: string): Promise<ResidentWorkerRuntimeRecordView[]> {
-  const recordsDir = getWorkerRuntimesDir(projectRoot, runId);
-  if (!await exists(recordsDir)) {
-    return [];
-  }
-  const records = await readJsonRecords<ResidentWorkerRuntimeRecordView>(recordsDir);
-  return records.sort((left, right) => left.updatedAt.localeCompare(right.updatedAt) || left.runtimeId.localeCompare(right.runtimeId));
-}
-
-async function readJsonRecords<T>(recordsDir: string): Promise<T[]> {
-  const entries = await readdir(recordsDir, { withFileTypes: true });
-  const records: T[] = [];
-  for (const entry of entries.filter((candidate) => candidate.isFile() && candidate.name.endsWith('.json'))) {
-    try {
-      const raw = await readFile(path.join(recordsDir, entry.name), 'utf8');
-      records.push(JSON.parse(raw) as T);
-    } catch {
-      continue;
-    }
-  }
-  return records;
-}
 
 function buildTaskRunEvidence(state: RunState, events: RuntimeEvent[], agentExecutions: AgentExecutionRecordView[] = [], teamSessions: TeamSessionRecordView[] = [], workerRuntimes: ResidentWorkerRuntimeRecordView[] = [], invocationLedger: InvocationLedgerEntry[] = []): TaskRunEvidenceContract {
   return {

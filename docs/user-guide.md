@@ -1,6 +1,6 @@
 # SDD Agent Platform 用户指南
 
-这份指南面向人类用户：你想把一个项目接入 SDD，并在 Claude Code 里用 `/sdd` 系列入口推进需求。Claude Code 或其他 AI 操作者的执行约束见 [AI README](ai-readme.md)。
+这份指南面向人类用户：你想把一个项目接入 SDD，并在 Claude Code 里通过 `/sdd` 根入口、当前投影命令或 canonical CLI 推进需求。Claude Code 或其他 AI 操作者的执行约束见 [AI README](ai-readme.md)。
 
 ## 1. 最短成功路径
 
@@ -18,7 +18,7 @@ sdd doctor
 /sdd
 ```
 
-你不需要先记完整生命周期。`/sdd` 会读取当前状态，并告诉你下一步是补 spec、写 plan、拆 tasks、执行 task、验证，还是处理 sync-back。
+你不需要先记完整生命周期。`/sdd` 会读取当前状态，并告诉你下一步是补 spec、写 plan、拆 tasks、执行 task、验证、处理决策卡，还是进入 ship readiness。
 
 成功接入后，项目里会稳定出现：
 
@@ -29,7 +29,7 @@ sdd doctor
 .claude/skills/sdd/...    # managed generated skill
 ```
 
-`specs/<partition>/spec.md`、`plan.md`、`tasks.md` 是 workflow 文档，通常在 `/sdd:spec`、`/sdd:plan`、`/sdd:tasks` 阶段逐步建立；只有显式 `--scaffold-docs` 或旧式 `--branch` starter-docs 路径才会在 init 时生成。
+`specs/<partition>/spec.md`、`plan.md`、`tasks.md` 是 workflow 文档，通常在 spec / plan / tasks 阶段逐步建立；只有显式 `--scaffold-docs` 或旧式 `--branch` starter-docs 路径才会在 init 时生成。
 
 ## 2. 安装、更新与卸载
 
@@ -116,7 +116,7 @@ sdd status --branch master
 sdd tasks inspect <task_id> --branch master
 ```
 
-当当前 Git branch 和你要执行的 SDD partition 不一致时，命令里显式加 `--branch <branch>`。已有未提交变更不应成为 SDD workflow 的阻塞条件；真正的安全边界来自 task boundary、run evidence、artifact、sync-back policy 和 destructive 操作确认。
+当当前 Git branch 和你要执行的 SDD partition 不一致时，命令里显式加 `--branch <branch>`。已有未提交变更不应成为 SDD workflow 的阻塞条件；真正的安全边界来自 task boundary、run evidence、artifact、workflow gate policy 和 destructive 操作确认。
 
 ## 5. 在 Claude Code 里怎么用
 
@@ -125,15 +125,15 @@ sdd tasks inspect <task_id> --branch master
 | 你想做什么 | 在 Claude Code 中输入 | 结果 |
 |---|---|---|
 | 不知道下一步 | `/sdd` | 读取状态并给出推荐下一步 |
-| 新需求还没写清楚 | `/sdd:spec` | 帮你补 requirements / scope / acceptance |
-| 需求清楚但方案未定 | `/sdd:plan` | 从 spec 推导方案、风险控制、验证矩阵 |
-| 要拆任务 | `/sdd:tasks` | 生成或检查 graph-ready task blocks |
-| 要执行一个任务 | `/sdd:do` | 围绕一个 task 生成证据并执行主路径 |
-| 要验证任务完成情况 | `/sdd:test` | 执行 validation commands，生成 test evidence，并判断 acceptance coverage |
-| 要做旧 run 诊断 | CLI `sdd verify task` | 低层兼容命令；不再投影成 `/sdd:*` 用户入口 |
-| 只检查健康状态 | `/sdd:doctor` | 诊断入口；检查 run evidence、artifact、状态漂移 |
+| 新需求还没写清楚 | `/sdd` 或当前投影的 spec 入口 | 帮你补 requirements / scope / acceptance |
+| 需求清楚但方案未定 | `/sdd` 或当前投影的 plan 入口 | 从 spec 推导方案、风险控制、验证矩阵 |
+| 要拆任务 | `/sdd` 或当前投影的 tasks 入口 | 生成或检查 graph-ready task blocks |
+| 要执行一个任务 | `/sdd` 或当前投影的 do 入口 | 围绕一个 task 生成证据并执行主路径 |
+| 要验证任务完成情况 | `/sdd`、当前投影的 test 入口，或 CLI `sdd test task|batch|wave` | 按 task/batch/wave 边界执行 validation commands，生成 test evidence，并判断 acceptance coverage |
+| 要做旧 run 诊断 | CLI `sdd verify task` | 低层兼容命令；不再投影成 slash 用户入口 |
+| 只检查健康状态 | `/sdd` 或当前投影的 doctor 入口 | 诊断入口；检查 run evidence、artifact、状态漂移 |
 
-最常用的是 `/sdd`。不确定下一步时，不要猜命令，先让它读状态；`sdd update` 和 `sdd instructions <action>` 是 CLI/core 维护与动态指令能力，不作为默认 slash 入口平铺。
+最常用的是 `/sdd`。不确定下一步时，不要猜命令，先让它读状态。当前 Claude Code 正常投影 `spec`、`plan`、`tasks`、`do`、`test`、`ship`、`doctor`；`sync-back` 仅作诊断/恢复/replay/兼容入口，`sdd verifies ...`、`sdd verify task`、`sdd init`、`sdd update` 和 `sdd instructions <action>` 是 CLI/core 能力，不作为默认 slash 入口平铺。
 
 ### 5.2 你需要关注的确认点
 
@@ -142,7 +142,7 @@ sdd tasks inspect <task_id> --branch master
 1. **状态优先**：它有没有先读 `sdd status`。
 2. **边界明确**：它是否只推进一个 task，并遵守 Boundary / Acceptance。
 3. **证据足够**：implementer / reviewer / validator artifacts 是否存在并覆盖验收。
-4. **写回安全**：`sync-back inspect` 的 `apply_policy` 是 direct 还是 confirm。
+4. **门禁安全**：`/sdd:test` 是否只消费当前 `tasks.md + verify.md`，按 task/batch/wave 边界验证，PASS 后是否进入决策卡或 `sdd ship --dry-run`，而不是机械写回。
 5. **外部影响**：是否涉及 commit、push、PR、数据库、CI/CD、共享系统或 destructive 操作。
 
 ## 6. 编写 spec / plan / tasks
@@ -328,60 +328,37 @@ sdd do task T001 --branch master --run <run_id> \
 
 成功时会看到 task loop completed，并在 run state 中记录 artifact ingestion。
 
-## 8. 验证并写回
+## 8. 验证、决策与出货前检查
 
-### 8.1 `/sdd:test` unified test evidence
+### 8.1 `/sdd:test` unified validation evidence
 
 ```bash
-sdd test task T001 --branch master --run <run_id>
+sdd test task T001 --branch master
+sdd test batch validation-batch-1 --branch master
+sdd test wave --branch master --wave 1
 ```
 
-PASS 时会生成并记录：
+`sdd test task` 适合 strict / task_end 任务，或带 `--run`、`--command` 等显式 narrowed override 的诊断重跑。`batch_end` / `wave_end` 任务应按 `verify.md` 中的 verification batch 或 wave 合并验证；默认 `sdd test task <batchable_task>` 会路由到该任务所属 batch。
+
+PASS 时会生成并记录逻辑 artifact refs；物理 payload 文件在 `.sdd/runs/<branchSlug>/evidence/artifacts/` 下会带 runId/hash 后缀，便于不可变追踪：
 
 ```text
-.sdd/runs/<branchSlug>/evidence/artifacts/test-index-T001.json
-.sdd/runs/<branchSlug>/evidence/artifacts/test-T001-001.log
-.sdd/runs/<branchSlug>/evidence/artifacts/validation-T001.md
+artifacts/test-index-T001.json
+artifacts/test-T001-001.log
+artifacts/test-validation-T001.md
 ```
 
-其中 `commandStatus`、`evidenceCoverage`、`policyJudgment` 会分开呈现；命令成功但 acceptance 映射缺失时返回 BLOCKED，而不是误判 PASS。低层 `sdd verify task` 仍保留用于兼容/诊断。
+其中 `commandStatus`、`evidenceCoverage`、`policyJudgment`、acceptance maps 和 workflow gate decision 会分开呈现；命令成功但 acceptance 映射缺失时返回 BLOCKED，而不是误判 PASS。低层 `sdd verify task` 仅保留用于兼容/诊断。
 
-### 8.2 sync-back inspect
+### 8.2 decision / ship readiness
+
+验证 PASS 后，普通路径不需要机械执行 sync-back。若 policy 需要人判断，先呈现 decision card；否则进入本地只读出货前检查：
 
 ```bash
-sdd sync-back inspect <run_id> --branch master --task T001
+sdd ship --branch master --dry-run
 ```
 
-如果输出：
-
-```text
-apply_policy=direct approval_required=false
-```
-
-说明是简单/direct-safe 任务，可以写回：
-
-```bash
-sdd sync-back apply <run_id> --branch master --task T001
-```
-
-如果输出：
-
-```text
-apply_policy=confirm approval_required=true
-```
-
-说明是复杂或高风险任务。必须先人工确认，再执行：
-
-```bash
-sdd sync-back apply <run_id> --branch master --task T001 --approved
-```
-
-写回成功后：
-
-- `tasks.md` 中对应 task 的 `status` 变成 `completed`。
-- `#### Implementation Notes` 追加 run/proposal/artifact 链接。
-- `runtime.sqlite` 中 `syncBack.status` 变成 `applied`。
-- runtime event ledger 追加 `sync_back_applied`。
+低层 `sync-back inspect|apply` 只用于显式诊断、恢复、旧 run replay 或兼容写回。使用时仍必须先 inspect，再按 `apply_policy` 决定是否需要 `--approved`。
 
 ## 9. 前台 subagent 观察和摘要
 
@@ -473,7 +450,7 @@ id: T001
 
 ### 11.4 latest run PASS 但 tasks.md 仍 pending
 
-这是正常状态，说明还没 sync-back：
+这是正常状态：Phase 8.13 后普通路径不靠机械 sync-back 把 `tasks.md` 当运行时 ledger。先看 `sdd status` / `/sdd:test` / `sdd ship --dry-run` 的当前门禁；只有显式诊断、恢复、旧 run replay 或兼容写回时才运行：
 
 ```bash
 sdd sync-back inspect <run_id> --branch master --task T001
@@ -594,9 +571,12 @@ sdd do task <task_id> [--branch <branch>] [--run <run_id>] \
   --validation-artifact <path>
 
 sdd test task <task_id> [--branch <branch>] [--run <run_id>] [--command <command>] [--json]
+sdd test batch <batch_id> [--branch <branch>] [--approved] [--json]
+sdd test wave [--branch <branch>] [--wave <n>] [--task <task_id>]... [--approved] [--json]
+sdd ship [--branch <branch>] [--dry-run] [--json]
 sdd subagents run <task_id> [--branch <branch>] [--run <run_id>] --agent <agent> [--json]
 
 sdd verify task <task_id> [--branch <branch>] [--run <run_id>] # compatibility / diagnostics
-sdd sync-back inspect [<run_id>] [--branch <branch>] --task <task_id> [--json]
-sdd sync-back apply [<run_id>] [--branch <branch>] --task <task_id> [--approved] [--json]
+sdd sync-back inspect [<run_id>] [--branch <branch>] --task <task_id> [--json] # diagnostic / recovery / replay
+sdd sync-back apply [<run_id>] [--branch <branch>] --task <task_id> [--approved] [--json] # diagnostic / recovery / replay
 ```

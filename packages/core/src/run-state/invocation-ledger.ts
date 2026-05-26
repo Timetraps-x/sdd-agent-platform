@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { INVOCATION_LEDGER_CONTRACT_VERSION } from '../contracts.js';
-import { getInvocationLedgerPath } from '../runtime-paths.js';
+import { getLegacyInvocationLedgerPath } from '../runtime-paths.js';
 import { exists } from '../storage/json-io.js';
 import { RuntimeStoreError, legacyImportId, readRuntimeActivities, recordLegacyImportFailure, recordRuntimeActivity, withRuntimeStore } from '../storage/runtime-store.js';
 import type { InvocationLedgerEntry } from './model.js';
@@ -24,7 +24,7 @@ export async function listInvocationLedgerEntries(projectRoot: string, runId: st
   if (entries.length > 0) {
     return entries;
   }
-  const ledgerPath = getInvocationLedgerPath(projectRoot, runId);
+  const ledgerPath = getLegacyInvocationLedgerPath(projectRoot, runId);
   await importLegacyInvocationLedgerIfNeeded(projectRoot, runId, ledgerPath);
   return readRuntimeActivities(projectRoot, runId);
 }

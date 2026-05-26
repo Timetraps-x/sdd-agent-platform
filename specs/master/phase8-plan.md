@@ -25,6 +25,8 @@ workflow state exists, but it recommends commands instead of managing stage hand
 
 Phase 8 is therefore a full convergence phase. Its purpose is to align these existing pieces around one runtime control model for better coding quality and efficiency.
 
+Current update: the old runtime convergence chain is now foundation/provenance. Phase 8.3-8.12 completed professional capability runtime, workflow UX, workflow memory authority, latest eligible selection, and task-centric evidence read models. Phase 8.13-8.18 extends that foundation with workflow document ownership repartitioning, semantic hashes, durable gaps, agent-team/advisor evidence, hybrid workflow gates, validation waves, migration compatibility, and Phase 9 advisory-only readiness. Phase 8.19 adds sequential accumulate `/sdd:do` and batch/wave `/sdd:test` orchestration so validation timing is contract-driven instead of forced after every task.
+
 ## 2. Goals
 
 Phase 8 establishes **Coding Runtime Convergence**:
@@ -36,7 +38,7 @@ Coding facts
   -> Work units and subagent dispatch
   -> Context offload
   -> Unified test evidence
-  -> Sync-back and ship gates
+  -> Workflow gate and ship readiness
 ```
 
 The main goals are:
@@ -47,7 +49,7 @@ The main goals are:
 4. Introduce work units for main-agent, co-main-agent, and subagent execution records.
 5. Adopt Claude-style subagent dispatch for isolated, parallel, non-authoritative side work.
 6. Reframe context/token optimization as context load and offload.
-7. Make `/sdd:test` the unified command execution plus AC evidence judgment stage.
+7. Make `/sdd:test` the strict verification-contract consumer, validation evidence runner, and workflow-gate caller.
 8. Defer code graph implementation to Phase 9 while keeping Phase 8 extension points optional and non-blocking.
 9. Keep the user-facing `/sdd:` lifecycle simple and clean.
 10. Keep workflow progression controllable while allowing automation inside each approved lifecycle stage.
@@ -90,7 +92,7 @@ The current gaps are architectural, not just missing fields:
 - `TaskRiskProfile` mixes lifecycle/coding risk with team and approval recommendations.
 - `CommandTeamRuntime` is static metadata and projection, not a real execution runtime.
 - Context optimization is still centered on budget, token estimate, trimming, and pressure.
-- `/sdd:test` executes commands but still delegates AC judgment to `sdd verify task` as next step.
+- `/sdd:test` historically mixed validation execution, verification contract refresh, AC judgment, and next-step sync-back recommendations; Phase 8.13-8.18 separates verify authoring, validation waves, review gates, and diagnostic sync-back compatibility.
 - Workflow state is inferred from docs/run-state and recommends commands; it does not manage active stage ownership or handoff.
 - Runtime Store does not yet have first-class stage handoff, work unit, subagent dispatch, context offload, or unified evidence evaluation concepts.
 
@@ -190,15 +192,14 @@ User-facing lifecycle should remain:
 /sdd:tasks
 /sdd:do
 /sdd:test
-/sdd:sync-back
+decision card if needed
 /sdd:ship
 status / doctor / statusline
 ```
 
-`/sdd:test` owns the user-facing verifies preflight: it may inspect, create, or refresh `verify.md` via low-level `sdd verifies` before command execution and acceptance judgment.
+`/sdd:tasks` owns `verify.md` generation from the frozen task contract. `/sdd:test` may inspect `verify.md` and must block on missing/stale/invalid contracts, but it must not create or refresh `verify.md` during validation.
 
-Low-level `sdd verifies` and `sdd verify task` may remain as compatibility/diagnostic tools, but they must not be projected as primary slash lifecycle entries or recommended after `/sdd:test` PASS.
-`/sdd:doctor` may remain as a diagnostic slash entry. `sdd update` and `sdd instructions <action>` remain CLI/core maintenance and dynamic-instruction capabilities, not default user-facing slash lifecycle entries.
+Low-level `sdd verifies`, `sdd verify task`, and `sdd sync-back` remain compatibility/diagnostic/recovery/replay tools. They must not be projected as primary slash lifecycle entries or recommended after `/sdd:test` PASS.
 
 ## 7. Interaction and sequence design
 
@@ -244,9 +245,9 @@ participant "Risk Kernel" as Risk
 participant "Test Command Runner" as Runner
 participant "Evidence Evaluator" as Eval
 participant "Runtime Store" as Store
-participant "Sync-back" as Sync
+participant "Workflow Gate / Ship" as Gate
 
-User -> Test: /sdd:test task
+User -> Test: /sdd:test task or wave
 Test -> Risk: load LifecycleRiskDecision
 Risk --> Test: required evidence + blocked stages
 Test -> Runner: execute validation commands
@@ -254,11 +255,11 @@ Runner -> Store: record test_runs/test_steps/artifacts
 Runner --> Eval: command evidence refs
 Eval -> Eval: map evidence to acceptance refs
 Eval -> Store: record test_evidence_run projection
-alt PASS
-  Eval -> Sync: create/refresh sync-back proposal
-  Sync --> Test: next sync-back inspect/apply
+Eval -> Gate: evaluate workflow gate scope
+  alt PASS
+  Gate --> Test: next ship dry-run or decision card if required
 else FAIL or BLOCKED
-  Eval --> Test: gaps + missing evidence
+  Gate --> Test: gaps + missing evidence
 end
 @enduml
 ```

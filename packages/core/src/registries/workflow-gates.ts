@@ -70,13 +70,13 @@ const BUILT_IN_WORKFLOW_GATES: WorkflowGateContract[] = [
   {
     version: WORKFLOW_GATE_CONTRACT_VERSION,
     id: 'test',
-    command: 'sdd test task <task_id> [--branch <branch>] [--run <run_id>]',
-    requiredInputs: ['task id', 'validation command ledger', 'validation evidence'],
+    command: 'sdd test task <task_id> | sdd test batch <batch_id> | sdd test wave',
+    requiredInputs: ['task, batch, or wave boundary', 'validation command ledger', 'validation evidence'],
     allowedAgents: ['validator', 'reviewer'],
-    requiredArtifacts: ['artifacts/validation-<task>.md', 'sync-back proposal when PASS'],
-    gateConditions: ['acceptance mapped to evidence', 'validation gaps explicit', 'sync-back policy known'],
+    requiredArtifacts: ['artifacts/validation-<task>.md', 'workflow gate decision when PASS'],
+    gateConditions: ['acceptance mapped to evidence', 'validation gaps explicit', 'workflow gate policy known'],
     gapClosureBehavior: 'Return PASS, FAIL, or BLOCKED when command execution or acceptance evidence is incomplete.',
-    nextAction: 'Inspect sync-back proposal after PASS and follow apply_policy.'
+    nextAction: 'Proceed to decision card if policy requires one, otherwise ship dry-run after PASS.'
   },
   {
     version: WORKFLOW_GATE_CONTRACT_VERSION,

@@ -4,10 +4,14 @@ import { getRuntimeStorePath, getSddDir } from '../runtime-paths.js';
 import { exists } from './json-io.js';
 import type { InvocationLedgerEntry, RuntimeEvent, RunState } from '../run-state/model.js';
 import { RUNTIME_PROJECTION_ENVELOPE_CONTRACT_VERSION, type RuntimeProjectionEnvelope, type RuntimeProjectionStaleness } from '../contracts.js';
+import type { AgentExecutionRecord, TeamSessionRecord } from '../router/agent-runtime.js';
+import type { ResidentWorkerRuntimeRecord } from '../execution/resident-worker.js';
+import { assertAdvisoryAssessment, assertValidFanInEvidenceSet, assertValidStageRoleResult, type FanInEvidenceSetRecord, type LlmAdvisorAssessmentRecord, type StageRoleResultRecord, type StageTeamSessionRecord } from '../execution/stage-team-runtime.js';
+import type { WorkflowGateDecision, WorkflowGateDecisionKind } from '../workflow-gate/types.js';
 
 
-export const RUNTIME_STORE_SCHEMA_VERSION = 2;
-export const RUNTIME_STORE_CONTRACT_VERSION = 'phase-7.2-runtime-store-v2';
+export const RUNTIME_STORE_SCHEMA_VERSION = 6;
+export const RUNTIME_STORE_CONTRACT_VERSION = 'phase-8.17-validation-wave-runtime-v6';
 
 export type RuntimeStoreIssueCode = 'STORE_UNAVAILABLE' | 'SCHEMA_MISMATCH' | 'LEGACY_IMPORT_FAILED';
 
@@ -41,6 +45,108 @@ export interface RuntimeStoreDoctorCheck {
   check: string;
   message: string;
   action?: string;
+}
+
+export type RuntimeArtifactPayloadStatus = 'active' | 'candidate' | 'rejected' | 'superseded';
+
+export interface RuntimeArtifactPayloadRecord {
+  payloadId: string;
+  runId: string;
+  sourceRunId: string;
+  branchSlug: string;
+  taskId: string | null;
+  logicalRef: string;
+  physicalPayloadPath: string;
+  artifactRole: string;
+  digest: string;
+  sequence: number;
+  status: RuntimeArtifactPayloadStatus;
+  supersedes: string | null;
+  createdAt: string;
+  payload: unknown;
+}
+
+export interface RuntimeSyncBackDecisionRecord {
+  decisionId: string;
+  runId: string;
+  branch: string;
+  taskId: string | null;
+  status: string;
+  proposalPath: string | null;
+  proposalDigest: string | null;
+  proposalPayloadId: string | null;
+  reasons: string[];
+  createdAt: string;
+  updatedAt: string;
+  payload: unknown;
+}
+
+export type RuntimeDurableGapSeverity = 'info' | 'warning' | 'blocking';
+export type RuntimeDurableGapStatus = 'open' | 'acknowledged' | 'resolved' | 'waived' | 'superseded';
+export type RuntimeDurableGapSource = 'runtime' | 'gate_policy' | 'doctor' | 'validator' | 'agent' | 'team' | 'llm_advisor' | 'import';
+
+export interface RuntimeDurableGapRecord {
+  gapId: string;
+  partition: string;
+  taskId: string | null;
+  runId: string | null;
+  stage: string | null;
+  gate: string | null;
+  source: RuntimeDurableGapSource;
+  category: string;
+  severity: RuntimeDurableGapSeverity;
+  status: RuntimeDurableGapStatus;
+  message: string;
+  recommendation: string | null;
+  evidenceRefs: string[];
+  proposalRefs: string[];
+  sourceRefs: string[];
+  createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+  payload: unknown;
+}
+
+export type RuntimeValidationWaveStatus = 'RUNNING' | 'PASS' | 'FAIL' | 'BLOCKED';
+export type RuntimeValidationEnvironmentStatus = 'active' | 'completed' | 'failed' | 'blocked';
+
+export interface RuntimeValidationEnvironmentSessionRecord {
+  sessionId: string;
+  partition: string;
+  runId: string | null;
+  waveRunId: string | null;
+  status: RuntimeValidationEnvironmentStatus;
+  reuseKey: string;
+  createdAt: string;
+  updatedAt: string;
+  payload: unknown;
+}
+
+export interface RuntimeValidationWaveRunRecord {
+  waveRunId: string;
+  partition: string;
+  runId: string | null;
+  taskIds: string[];
+  status: RuntimeValidationWaveStatus;
+  environmentSessionId: string;
+  startedAt: string;
+  completedAt: string;
+  payload: unknown;
+}
+
+export interface RuntimeAcceptanceEvidenceMapRecord {
+  mapId: string;
+  waveRunId: string;
+  testRunId: string;
+  partition: string;
+  runId: string;
+  taskId: string;
+  acceptanceRef: string;
+  status: string;
+  evidenceRefs: string[];
+  gaps: string[];
+  createdAt: string;
+  payload: unknown;
 }
 
 
@@ -126,6 +232,20 @@ CREATE TABLE IF NOT EXISTS projections (projection_id TEXT PRIMARY KEY, projecti
 CREATE TABLE IF NOT EXISTS legacy_imports (import_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, entity_type TEXT NOT NULL, content_hash TEXT NOT NULL, imported_at TEXT NOT NULL, status TEXT NOT NULL, issue TEXT, UNIQUE(run_id, entity_type));
 CREATE TABLE IF NOT EXISTS test_runs (test_run_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, partition TEXT, task_id TEXT NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL, completed_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS test_steps (test_step_id TEXT PRIMARY KEY, test_run_id TEXT NOT NULL, run_id TEXT NOT NULL, task_id TEXT NOT NULL, command TEXT NOT NULL, status TEXT NOT NULL, exit_code INTEGER, duration_ms INTEGER NOT NULL, output_artifact TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(test_run_id) REFERENCES test_runs(test_run_id) ON DELETE CASCADE, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS agent_executions (execution_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, task_id TEXT NOT NULL, profile TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS team_sessions (team_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, task_id TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS worker_runtimes (runtime_id TEXT NOT NULL, run_id TEXT NOT NULL, task_id TEXT NOT NULL, status TEXT NOT NULL, claimed_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY(run_id, runtime_id), FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS artifact_payloads (payload_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, source_run_id TEXT NOT NULL, branch_slug TEXT NOT NULL, task_id TEXT, logical_ref TEXT NOT NULL, physical_payload_path TEXT NOT NULL, artifact_role TEXT NOT NULL, digest TEXT NOT NULL, sequence INTEGER NOT NULL, status TEXT NOT NULL, supersedes TEXT, created_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE CASCADE, UNIQUE(branch_slug, physical_payload_path), UNIQUE(run_id, logical_ref, digest));
+CREATE TABLE IF NOT EXISTS sync_back_decisions (decision_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, branch TEXT NOT NULL, task_id TEXT, status TEXT NOT NULL, proposal_path TEXT, proposal_digest TEXT, proposal_payload_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS durable_gaps (gap_id TEXT PRIMARY KEY, partition TEXT NOT NULL, task_id TEXT, run_id TEXT, stage TEXT, gate_name TEXT, source TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL, recommendation TEXT, evidence_refs_json TEXT NOT NULL, proposal_refs_json TEXT NOT NULL, source_refs_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE SET NULL);
+CREATE TABLE IF NOT EXISTS stage_team_sessions (session_id TEXT PRIMARY KEY, partition TEXT NOT NULL, run_id TEXT, task_id TEXT, stage TEXT NOT NULL, lifecycle_profile TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE SET NULL);
+CREATE TABLE IF NOT EXISTS stage_role_results (result_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, partition TEXT NOT NULL, run_id TEXT, task_id TEXT, role_id TEXT NOT NULL, agent_id TEXT, output_kind TEXT NOT NULL, authority_ceiling TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE SET NULL);
+CREATE TABLE IF NOT EXISTS llm_advisor_assessments (assessment_id TEXT PRIMARY KEY, session_id TEXT, partition TEXT NOT NULL, run_id TEXT, task_id TEXT, kind TEXT NOT NULL, concern TEXT NOT NULL, advisory_only INTEGER NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE SET NULL);
+CREATE TABLE IF NOT EXISTS fan_in_evidence_sets (fan_in_id TEXT PRIMARY KEY, partition TEXT NOT NULL, run_id TEXT, task_id TEXT, stage TEXT NOT NULL, gate_input_only INTEGER NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE SET NULL);
+CREATE TABLE IF NOT EXISTS workflow_gate_decisions (decision_id TEXT PRIMARY KEY, input_hash TEXT NOT NULL, partition TEXT NOT NULL, run_id TEXT, task_id TEXT, decision_kind TEXT NOT NULL, status TEXT NOT NULL, decided_by TEXT NOT NULL, generated_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE SET NULL);
+CREATE TABLE IF NOT EXISTS validation_environment_sessions (session_id TEXT PRIMARY KEY, partition TEXT NOT NULL, run_id TEXT, wave_run_id TEXT, status TEXT NOT NULL, reuse_key TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE SET NULL);
+CREATE TABLE IF NOT EXISTS validation_wave_runs (wave_run_id TEXT PRIMARY KEY, partition TEXT NOT NULL, run_id TEXT, task_ids_json TEXT NOT NULL, status TEXT NOT NULL, environment_session_id TEXT NOT NULL, started_at TEXT NOT NULL, completed_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE SET NULL);
+CREATE TABLE IF NOT EXISTS acceptance_evidence_maps (map_id TEXT PRIMARY KEY, wave_run_id TEXT NOT NULL, test_run_id TEXT NOT NULL, partition TEXT NOT NULL, run_id TEXT NOT NULL, task_id TEXT NOT NULL, acceptance_ref TEXT NOT NULL, status TEXT NOT NULL, evidence_refs_json TEXT NOT NULL, gaps_json TEXT NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL, FOREIGN KEY(run_id) REFERENCES runs(run_id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS idx_runs_partition_task_updated ON runs(partition, task_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_events_run_time ON events(run_id, event_time, event_id);
 CREATE INDEX IF NOT EXISTS idx_artifacts_run_path ON artifacts(run_id, path);
@@ -134,6 +254,22 @@ CREATE INDEX IF NOT EXISTS idx_evidence_attachments_branch_created ON evidence_a
 CREATE INDEX IF NOT EXISTS idx_evidence_attachments_run_path ON evidence_attachments(run_id, relative_path);
 CREATE INDEX IF NOT EXISTS idx_test_runs_run_task ON test_runs(run_id, task_id, completed_at);
 CREATE INDEX IF NOT EXISTS idx_test_steps_test_run ON test_steps(test_run_id, status);
+CREATE INDEX IF NOT EXISTS idx_agent_executions_run_task ON agent_executions(run_id, task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_team_sessions_run_task ON team_sessions(run_id, task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_worker_runtimes_run_task ON worker_runtimes(run_id, task_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_artifact_payloads_logical ON artifact_payloads(branch_slug, logical_ref, status, sequence);
+CREATE INDEX IF NOT EXISTS idx_artifact_payloads_run_logical ON artifact_payloads(run_id, logical_ref, status, sequence);
+CREATE INDEX IF NOT EXISTS idx_sync_back_decisions_run_task ON sync_back_decisions(run_id, task_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_durable_gaps_partition_task ON durable_gaps(partition, task_id, status, severity, updated_at);
+CREATE INDEX IF NOT EXISTS idx_durable_gaps_run_task ON durable_gaps(run_id, task_id, status, severity, updated_at);
+CREATE INDEX IF NOT EXISTS idx_stage_team_sessions_partition_task ON stage_team_sessions(partition, task_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_stage_role_results_partition_task ON stage_role_results(partition, task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_llm_advisor_assessments_partition_task ON llm_advisor_assessments(partition, task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_fan_in_evidence_sets_partition_task ON fan_in_evidence_sets(partition, task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_workflow_gate_decisions_partition_task ON workflow_gate_decisions(partition, task_id, decision_kind, generated_at);
+CREATE INDEX IF NOT EXISTS idx_validation_environment_sessions_partition ON validation_environment_sessions(partition, wave_run_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_validation_wave_runs_partition ON validation_wave_runs(partition, status, completed_at);
+CREATE INDEX IF NOT EXISTS idx_acceptance_evidence_maps_task ON acceptance_evidence_maps(partition, task_id, acceptance_ref, created_at);
 `);
   db.exec(`PRAGMA user_version = ${RUNTIME_STORE_SCHEMA_VERSION}`);
   const now = new Date().toISOString();
@@ -209,6 +345,161 @@ export async function listRuntimeRunStates(projectRoot: string): Promise<RunStat
   });
 }
 
+export async function recordRuntimeAgentExecution(projectRoot: string, record: AgentExecutionRecord): Promise<void> {
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO agent_executions (execution_id, run_id, task_id, profile, status, created_at, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.executionId, record.runId, record.taskId, record.profile, record.status, record.createdAt, record.updatedAt, JSON.stringify(record));
+  });
+}
+
+export async function listRuntimeAgentExecutions(projectRoot: string, runId: string): Promise<AgentExecutionRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const rows = db.prepare('SELECT payload_json FROM agent_executions WHERE run_id = ? ORDER BY created_at ASC, execution_id ASC').all(runId) as Array<{ payload_json: string }>;
+    return rows.map((row) => JSON.parse(row.payload_json) as AgentExecutionRecord);
+  });
+}
+
+export async function recordRuntimeTeamSession(projectRoot: string, record: TeamSessionRecord): Promise<void> {
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO team_sessions (team_id, run_id, task_id, status, created_at, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(record.teamId, record.runId, record.taskId, record.status, record.createdAt, record.updatedAt, JSON.stringify(record));
+  });
+}
+
+export async function listRuntimeTeamSessions(projectRoot: string, runId: string): Promise<TeamSessionRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const rows = db.prepare('SELECT payload_json FROM team_sessions WHERE run_id = ? ORDER BY created_at ASC, team_id ASC').all(runId) as Array<{ payload_json: string }>;
+    return rows.map((row) => JSON.parse(row.payload_json) as TeamSessionRecord);
+  });
+}
+
+export async function recordRuntimeStageTeamSession(projectRoot: string, record: StageTeamSessionRecord): Promise<void> {
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO stage_team_sessions (session_id, partition, run_id, task_id, stage, lifecycle_profile, status, created_at, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.sessionId, record.partition, record.runId, record.taskId, record.stage, record.lifecycleProfile, record.status, record.createdAt, record.updatedAt, JSON.stringify(record));
+  });
+}
+
+export async function listRuntimeStageTeamSessions(projectRoot: string, input: { partition?: string | null; runId?: string | null; taskId?: string | null } = {}): Promise<StageTeamSessionRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    appendRuntimeScopeClauses(clauses, params, input);
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`SELECT payload_json FROM stage_team_sessions${where} ORDER BY updated_at DESC, session_id ASC`).all(...params) as Array<{ payload_json: string }>;
+    return rows.map((row) => JSON.parse(row.payload_json) as StageTeamSessionRecord);
+  });
+}
+
+export async function recordRuntimeStageRoleResult(projectRoot: string, record: StageRoleResultRecord): Promise<void> {
+  assertValidStageRoleResult(record);
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO stage_role_results (result_id, session_id, partition, run_id, task_id, role_id, agent_id, output_kind, authority_ceiling, status, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.resultId, record.sessionId, record.partition, record.runId, record.taskId, record.roleId, record.agentId, record.outputKind, record.authorityCeiling, record.status, record.createdAt, JSON.stringify(record));
+  });
+}
+
+export async function listRuntimeStageRoleResults(projectRoot: string, input: { partition?: string | null; runId?: string | null; taskId?: string | null; sessionId?: string | null } = {}): Promise<StageRoleResultRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    appendRuntimeScopeClauses(clauses, params, input);
+    if (input.sessionId) {
+      clauses.push('session_id = ?');
+      params.push(input.sessionId);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`SELECT payload_json FROM stage_role_results${where} ORDER BY created_at ASC, result_id ASC`).all(...params) as Array<{ payload_json: string }>;
+    return rows.map((row) => JSON.parse(row.payload_json) as StageRoleResultRecord);
+  });
+}
+
+export async function recordRuntimeLlmAdvisorAssessment(projectRoot: string, record: LlmAdvisorAssessmentRecord): Promise<void> {
+  assertAdvisoryAssessment(record);
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO llm_advisor_assessments (assessment_id, session_id, partition, run_id, task_id, kind, concern, advisory_only, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.assessmentId, record.sessionId, record.partition, record.runId, record.taskId, record.kind, record.concern, record.advisoryOnly ? 1 : 0, record.createdAt, JSON.stringify(record));
+  });
+}
+
+export async function listRuntimeLlmAdvisorAssessments(projectRoot: string, input: { partition?: string | null; runId?: string | null; taskId?: string | null; sessionId?: string | null } = {}): Promise<LlmAdvisorAssessmentRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    appendRuntimeScopeClauses(clauses, params, input);
+    if (input.sessionId) {
+      clauses.push('session_id = ?');
+      params.push(input.sessionId);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`SELECT payload_json FROM llm_advisor_assessments${where} ORDER BY created_at ASC, assessment_id ASC`).all(...params) as Array<{ payload_json: string }>;
+    return rows.map((row) => JSON.parse(row.payload_json) as LlmAdvisorAssessmentRecord);
+  });
+}
+
+export async function recordRuntimeFanInEvidenceSet(projectRoot: string, record: FanInEvidenceSetRecord): Promise<void> {
+  assertValidFanInEvidenceSet(record);
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO fan_in_evidence_sets (fan_in_id, partition, run_id, task_id, stage, gate_input_only, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.fanInId, record.partition, record.runId, record.taskId, record.stage, record.gateInputOnly ? 1 : 0, record.createdAt, JSON.stringify(record));
+  });
+}
+
+export async function listRuntimeFanInEvidenceSets(projectRoot: string, input: { partition?: string | null; runId?: string | null; taskId?: string | null } = {}): Promise<FanInEvidenceSetRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    appendRuntimeScopeClauses(clauses, params, input);
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`SELECT payload_json FROM fan_in_evidence_sets${where} ORDER BY created_at ASC, fan_in_id ASC`).all(...params) as Array<{ payload_json: string }>;
+    return rows.map((row) => JSON.parse(row.payload_json) as FanInEvidenceSetRecord);
+  });
+}
+
+export async function recordRuntimeWorkflowGateDecision(projectRoot: string, decision: WorkflowGateDecision): Promise<void> {
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO workflow_gate_decisions (decision_id, input_hash, partition, run_id, task_id, decision_kind, status, decided_by, generated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(decision.decisionId, decision.inputHash, decision.partition, decision.runId, decision.taskId, decision.decisionKind, decision.status, decision.decidedBy, decision.generatedAt, JSON.stringify(decision));
+  });
+}
+
+export async function listRuntimeWorkflowGateDecisions(projectRoot: string, input: { partition?: string | null; runId?: string | null; taskId?: string | null; decisionKind?: WorkflowGateDecisionKind | null } = {}): Promise<WorkflowGateDecision[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    appendRuntimeScopeClauses(clauses, params, input);
+    if (input.decisionKind) {
+      clauses.push('decision_kind = ?');
+      params.push(input.decisionKind);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`SELECT payload_json FROM workflow_gate_decisions${where} ORDER BY generated_at DESC, decision_id ASC`).all(...params) as Array<{ payload_json: string }>;
+    return rows.map((row) => JSON.parse(row.payload_json) as WorkflowGateDecision);
+  });
+}
+
+
+export async function recordRuntimeWorkerRuntime(projectRoot: string, record: ResidentWorkerRuntimeRecord): Promise<void> {
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO worker_runtimes (runtime_id, run_id, task_id, status, claimed_at, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(record.runtimeId, record.runId, record.taskId, record.status, record.claimedAt, record.updatedAt, JSON.stringify(record));
+  });
+}
+
+export async function readRuntimeWorkerRuntime(projectRoot: string, runId: string, runtimeId: string): Promise<ResidentWorkerRuntimeRecord | null> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const row = db.prepare('SELECT payload_json FROM worker_runtimes WHERE run_id = ? AND runtime_id = ?').get(runId, runtimeId) as { payload_json?: string } | undefined;
+    return row?.payload_json ? JSON.parse(row.payload_json) as ResidentWorkerRuntimeRecord : null;
+  });
+}
+
+export async function listRuntimeWorkerRuntimes(projectRoot: string, runId: string): Promise<ResidentWorkerRuntimeRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const rows = db.prepare('SELECT payload_json FROM worker_runtimes WHERE run_id = ? ORDER BY updated_at ASC, runtime_id ASC').all(runId) as Array<{ payload_json: string }>;
+    return rows.map((row) => JSON.parse(row.payload_json) as ResidentWorkerRuntimeRecord);
+  });
+}
+
 export async function recordRuntimeActivity(projectRoot: string, entry: InvocationLedgerEntry): Promise<void> {
   await withRuntimeStore(projectRoot, ({ db }) => {
     db.prepare('INSERT OR REPLACE INTO activities (activity_id, run_id, task_id, branch, kind, ref, status, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -229,6 +520,164 @@ export async function recordRuntimeEvidenceAttachment(projectRoot: string, input
   await withRuntimeStore(projectRoot, ({ db }) => {
     db.prepare('INSERT OR REPLACE INTO evidence_attachments (evidence_id, branch_slug, run_id, task_id, kind, relative_path, content_hash, bytes, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(runtimeScopedId(input.branchSlug, input.runId ?? 'none', input.relativePath, input.contentHash), input.branchSlug, input.runId ?? null, input.taskId ?? null, input.kind, input.relativePath, input.contentHash, input.bytes, now, payloadJson);
+  });
+}
+
+export async function recordRuntimeArtifactPayload(projectRoot: string, input: Omit<RuntimeArtifactPayloadRecord, 'sequence' | 'supersedes' | 'createdAt'> & { sequence?: number; supersedes?: string | null; createdAt?: string }): Promise<RuntimeArtifactPayloadRecord> {
+  const createdAt = input.createdAt ?? new Date().toISOString();
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const sequence = input.sequence ?? nextArtifactPayloadSequence(db, input.branchSlug, input.taskId, input.logicalRef);
+    const activePayload = input.status === 'active'
+      ? db.prepare('SELECT payload_id FROM artifact_payloads WHERE branch_slug = ? AND ((task_id IS NULL AND ? IS NULL) OR task_id = ?) AND logical_ref = ? AND status = ? ORDER BY sequence DESC LIMIT 1').get(input.branchSlug, input.taskId, input.taskId, input.logicalRef, 'active') as { payload_id?: string } | undefined
+      : undefined;
+    const supersedes = input.supersedes ?? activePayload?.payload_id ?? null;
+    if (input.status === 'active') {
+      db.prepare('UPDATE artifact_payloads SET status = ? WHERE branch_slug = ? AND ((task_id IS NULL AND ? IS NULL) OR task_id = ?) AND logical_ref = ? AND status = ?')
+        .run('superseded', input.branchSlug, input.taskId, input.taskId, input.logicalRef, 'active');
+    }
+    const record: RuntimeArtifactPayloadRecord = {
+      ...input,
+      sequence,
+      supersedes,
+      createdAt
+    };
+    db.prepare('INSERT OR REPLACE INTO artifact_payloads (payload_id, run_id, source_run_id, branch_slug, task_id, logical_ref, physical_payload_path, artifact_role, digest, sequence, status, supersedes, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.payloadId, record.runId, record.sourceRunId, record.branchSlug, record.taskId, record.logicalRef, record.physicalPayloadPath, record.artifactRole, record.digest, record.sequence, record.status, record.supersedes, record.createdAt, JSON.stringify(record.payload));
+    return record;
+  });
+}
+
+export async function resolveRuntimeArtifactPayload(projectRoot: string, runId: string, logicalRef: string): Promise<RuntimeArtifactPayloadRecord | null> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const row = db.prepare('SELECT * FROM artifact_payloads WHERE run_id = ? AND logical_ref = ? ORDER BY CASE status WHEN \'active\' THEN 0 WHEN \'candidate\' THEN 1 WHEN \'superseded\' THEN 2 ELSE 3 END ASC, sequence DESC').get(runId, logicalRef) as RuntimeArtifactPayloadRow | undefined;
+    return row ? runtimeArtifactPayloadFromRow(row) : null;
+  });
+}
+
+export async function listRuntimeArtifactPayloads(projectRoot: string, input: { runId?: string | null; branchSlug?: string | null; taskId?: string | null; logicalRef?: string | null; status?: RuntimeArtifactPayloadStatus | null } = {}): Promise<RuntimeArtifactPayloadRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (input.runId) {
+      clauses.push('run_id = ?');
+      params.push(input.runId);
+    }
+    if (input.branchSlug) {
+      clauses.push('branch_slug = ?');
+      params.push(input.branchSlug);
+    }
+    if (input.taskId) {
+      clauses.push('task_id = ?');
+      params.push(input.taskId);
+    }
+    if (input.logicalRef) {
+      clauses.push('logical_ref = ?');
+      params.push(input.logicalRef);
+    }
+    if (input.status) {
+      clauses.push('status = ?');
+      params.push(input.status);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`SELECT * FROM artifact_payloads${where} ORDER BY created_at DESC, sequence DESC`).all(...params) as RuntimeArtifactPayloadRow[];
+    return rows.map(runtimeArtifactPayloadFromRow);
+  });
+}
+
+export async function recordRuntimeSyncBackDecision(projectRoot: string, record: RuntimeSyncBackDecisionRecord): Promise<void> {
+  const payloadJson = JSON.stringify({ payload: record.payload, reasons: record.reasons });
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO sync_back_decisions (decision_id, run_id, branch, task_id, status, proposal_path, proposal_digest, proposal_payload_id, created_at, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.decisionId, record.runId, record.branch, record.taskId, record.status, record.proposalPath, record.proposalDigest, record.proposalPayloadId, record.createdAt, record.updatedAt, payloadJson);
+  });
+}
+
+export async function readRuntimeSyncBackDecision(projectRoot: string, runId: string, taskId?: string | null): Promise<RuntimeSyncBackDecisionRecord | null> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const row = taskId
+      ? db.prepare('SELECT * FROM sync_back_decisions WHERE run_id = ? AND task_id = ? ORDER BY updated_at DESC LIMIT 1').get(runId, taskId)
+      : db.prepare('SELECT * FROM sync_back_decisions WHERE run_id = ? ORDER BY updated_at DESC LIMIT 1').get(runId);
+    return row ? runtimeSyncBackDecisionFromRow(row as RuntimeSyncBackDecisionRow) : null;
+  });
+}
+
+export async function listRuntimeSyncBackDecisions(projectRoot: string, runId: string): Promise<RuntimeSyncBackDecisionRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const rows = db.prepare('SELECT * FROM sync_back_decisions WHERE run_id = ? ORDER BY updated_at DESC, decision_id ASC').all(runId) as RuntimeSyncBackDecisionRow[];
+    return rows.map(runtimeSyncBackDecisionFromRow);
+  });
+}
+
+export async function recordRuntimeDurableGap(projectRoot: string, input: Omit<RuntimeDurableGapRecord, 'createdAt' | 'updatedAt' | 'closedAt'> & { createdAt?: string; updatedAt?: string; closedAt?: string | null }): Promise<RuntimeDurableGapRecord> {
+  const createdAt = input.createdAt ?? new Date().toISOString();
+  const updatedAt = input.updatedAt ?? createdAt;
+  const record: RuntimeDurableGapRecord = {
+    ...input,
+    createdAt,
+    updatedAt,
+    closedAt: input.closedAt ?? (terminalGapStatus(input.status) ? updatedAt : null)
+  };
+  assertDurableGapStatusAuthority(record.source, record.status);
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO durable_gaps (gap_id, partition, task_id, run_id, stage, gate_name, source, category, severity, status, message, recommendation, evidence_refs_json, proposal_refs_json, source_refs_json, created_at, updated_at, closed_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.gapId, record.partition, record.taskId, record.runId, record.stage, record.gate, record.source, record.category, record.severity, record.status, record.message, record.recommendation, JSON.stringify(record.evidenceRefs), JSON.stringify(record.proposalRefs), JSON.stringify(record.sourceRefs), record.createdAt, record.updatedAt, record.closedAt, JSON.stringify(record.payload));
+  });
+  return record;
+}
+
+export async function updateRuntimeDurableGapStatus(projectRoot: string, input: { gapId: string; status: RuntimeDurableGapStatus; source: RuntimeDurableGapSource; payload?: unknown; updatedAt?: string }): Promise<RuntimeDurableGapRecord | null> {
+  assertDurableGapStatusAuthority(input.source, input.status);
+  const updatedAt = input.updatedAt ?? new Date().toISOString();
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const row = db.prepare('SELECT * FROM durable_gaps WHERE gap_id = ?').get(input.gapId) as RuntimeDurableGapRow | undefined;
+    if (!row) {
+      return null;
+    }
+    const existing = runtimeDurableGapFromRow(row);
+    const payload = input.payload ?? existing.payload;
+    const closedAt = terminalGapStatus(input.status) ? updatedAt : null;
+    db.prepare('UPDATE durable_gaps SET status = ?, source = ?, updated_at = ?, closed_at = ?, payload_json = ? WHERE gap_id = ?')
+      .run(input.status, input.source, updatedAt, closedAt, JSON.stringify(payload), input.gapId);
+    return {
+      ...existing,
+      source: input.source,
+      status: input.status,
+      updatedAt,
+      closedAt,
+      payload
+    };
+  });
+}
+
+export async function listRuntimeDurableGaps(projectRoot: string, input: { partition?: string | null; taskId?: string | null; runId?: string | null; status?: RuntimeDurableGapStatus | 'open_terminal' | null; severity?: RuntimeDurableGapSeverity | null } = {}): Promise<RuntimeDurableGapRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (input.partition) {
+      clauses.push('partition = ?');
+      params.push(input.partition);
+    }
+    if (input.taskId) {
+      clauses.push('task_id = ?');
+      params.push(input.taskId);
+    }
+    if (input.runId) {
+      clauses.push('run_id = ?');
+      params.push(input.runId);
+    }
+    if (input.status === 'open_terminal') {
+      clauses.push("status IN ('open', 'acknowledged')");
+    } else if (input.status) {
+      clauses.push('status = ?');
+      params.push(input.status);
+    }
+    if (input.severity) {
+      clauses.push('severity = ?');
+      params.push(input.severity);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`SELECT * FROM durable_gaps${where} ORDER BY updated_at DESC, gap_id ASC`).all(...params) as RuntimeDurableGapRow[];
+    return rows.map(runtimeDurableGapFromRow);
   });
 }
 
@@ -387,6 +836,103 @@ export async function listRuntimeTestRuns(projectRoot: string, runId?: string | 
   });
 }
 
+export async function recordRuntimeValidationEnvironmentSession(projectRoot: string, record: RuntimeValidationEnvironmentSessionRecord): Promise<void> {
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO validation_environment_sessions (session_id, partition, run_id, wave_run_id, status, reuse_key, created_at, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.sessionId, record.partition, record.runId, record.waveRunId, record.status, record.reuseKey, record.createdAt, record.updatedAt, JSON.stringify(record.payload));
+  });
+}
+
+export async function listRuntimeValidationEnvironmentSessions(projectRoot: string, input: { partition?: string | null; runId?: string | null; waveRunId?: string | null } = {}): Promise<RuntimeValidationEnvironmentSessionRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (input.partition) {
+      clauses.push('partition = ?');
+      params.push(input.partition);
+    }
+    if (input.runId) {
+      clauses.push('run_id = ?');
+      params.push(input.runId);
+    }
+    if (input.waveRunId) {
+      clauses.push('wave_run_id = ?');
+      params.push(input.waveRunId);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`SELECT session_id, partition, run_id, wave_run_id, status, reuse_key, created_at, updated_at, payload_json FROM validation_environment_sessions${where} ORDER BY updated_at DESC, session_id ASC`).all(...params) as Array<{ session_id: string; partition: string; run_id: string | null; wave_run_id: string | null; status: RuntimeValidationEnvironmentStatus; reuse_key: string; created_at: string; updated_at: string; payload_json: string }>;
+    return rows.map((row) => ({ sessionId: row.session_id, partition: row.partition, runId: row.run_id, waveRunId: row.wave_run_id, status: row.status, reuseKey: row.reuse_key, createdAt: row.created_at, updatedAt: row.updated_at, payload: JSON.parse(row.payload_json) }));
+  });
+}
+
+export async function recordRuntimeValidationWaveRun(projectRoot: string, record: RuntimeValidationWaveRunRecord): Promise<void> {
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO validation_wave_runs (wave_run_id, partition, run_id, task_ids_json, status, environment_session_id, started_at, completed_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.waveRunId, record.partition, record.runId, JSON.stringify(record.taskIds), record.status, record.environmentSessionId, record.startedAt, record.completedAt, JSON.stringify(record.payload));
+  });
+}
+
+export async function listRuntimeValidationWaveRuns(projectRoot: string, input: { partition?: string | null; runId?: string | null; taskId?: string | null; waveRunId?: string | null } = {}): Promise<RuntimeValidationWaveRunRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (input.partition) {
+      clauses.push('partition = ?');
+      params.push(input.partition);
+    }
+    if (input.runId) {
+      clauses.push('run_id = ?');
+      params.push(input.runId);
+    }
+    if (input.waveRunId) {
+      clauses.push('wave_run_id = ?');
+      params.push(input.waveRunId);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`SELECT wave_run_id, partition, run_id, task_ids_json, status, environment_session_id, started_at, completed_at, payload_json FROM validation_wave_runs${where} ORDER BY completed_at DESC, wave_run_id ASC`).all(...params) as Array<{ wave_run_id: string; partition: string; run_id: string | null; task_ids_json: string; status: RuntimeValidationWaveStatus; environment_session_id: string; started_at: string; completed_at: string; payload_json: string }>;
+    return rows
+      .map((row) => ({ waveRunId: row.wave_run_id, partition: row.partition, runId: row.run_id, taskIds: JSON.parse(row.task_ids_json) as string[], status: row.status, environmentSessionId: row.environment_session_id, startedAt: row.started_at, completedAt: row.completed_at, payload: JSON.parse(row.payload_json) }))
+      .filter((record) => !input.taskId || record.taskIds.includes(input.taskId));
+  });
+}
+
+export async function recordRuntimeAcceptanceEvidenceMap(projectRoot: string, record: RuntimeAcceptanceEvidenceMapRecord): Promise<void> {
+  await withRuntimeStore(projectRoot, ({ db }) => {
+    db.prepare('INSERT OR REPLACE INTO acceptance_evidence_maps (map_id, wave_run_id, test_run_id, partition, run_id, task_id, acceptance_ref, status, evidence_refs_json, gaps_json, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(record.mapId, record.waveRunId, record.testRunId, record.partition, record.runId, record.taskId, record.acceptanceRef, record.status, JSON.stringify(record.evidenceRefs), JSON.stringify(record.gaps), record.createdAt, JSON.stringify(record.payload));
+  });
+}
+
+export async function listRuntimeAcceptanceEvidenceMaps(projectRoot: string, input: { partition?: string | null; runId?: string | null; taskId?: string | null; waveRunId?: string | null; testRunId?: string | null } = {}): Promise<RuntimeAcceptanceEvidenceMapRecord[]> {
+  return withRuntimeStore(projectRoot, ({ db }) => {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (input.partition) {
+      clauses.push('partition = ?');
+      params.push(input.partition);
+    }
+    if (input.runId) {
+      clauses.push('run_id = ?');
+      params.push(input.runId);
+    }
+    if (input.taskId) {
+      clauses.push('task_id = ?');
+      params.push(input.taskId);
+    }
+    if (input.waveRunId) {
+      clauses.push('wave_run_id = ?');
+      params.push(input.waveRunId);
+    }
+    if (input.testRunId) {
+      clauses.push('test_run_id = ?');
+      params.push(input.testRunId);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`SELECT map_id, wave_run_id, test_run_id, partition, run_id, task_id, acceptance_ref, status, evidence_refs_json, gaps_json, created_at, payload_json FROM acceptance_evidence_maps${where} ORDER BY created_at DESC, map_id ASC`).all(...params) as Array<{ map_id: string; wave_run_id: string; test_run_id: string; partition: string; run_id: string; task_id: string; acceptance_ref: string; status: string; evidence_refs_json: string; gaps_json: string; created_at: string; payload_json: string }>;
+    return rows.map((row) => ({ mapId: row.map_id, waveRunId: row.wave_run_id, testRunId: row.test_run_id, partition: row.partition, runId: row.run_id, taskId: row.task_id, acceptanceRef: row.acceptance_ref, status: row.status, evidenceRefs: JSON.parse(row.evidence_refs_json) as string[], gaps: JSON.parse(row.gaps_json) as string[], createdAt: row.created_at, payload: JSON.parse(row.payload_json) }));
+  });
+}
+
 export async function recordLegacyImportFailure(projectRoot: string, runId: string, entityType: string, error: unknown): Promise<void> {
   try {
     await withRuntimeStore(projectRoot, ({ db }) => {
@@ -434,6 +980,140 @@ export async function inspectRuntimeStoreEvidence(projectRoot: string): Promise<
   }
 }
 
+interface RuntimeArtifactPayloadRow {
+  payload_id: string;
+  run_id: string;
+  source_run_id: string;
+  branch_slug: string;
+  task_id: string | null;
+  logical_ref: string;
+  physical_payload_path: string;
+  artifact_role: string;
+  digest: string;
+  sequence: number;
+  status: RuntimeArtifactPayloadStatus;
+  supersedes: string | null;
+  created_at: string;
+  payload_json: string;
+}
+
+function nextArtifactPayloadSequence(db: RuntimeStoreDatabase, branchSlug: string, taskId: string | null, logicalRef: string): number {
+  const row = db.prepare('SELECT MAX(sequence) AS sequence FROM artifact_payloads WHERE branch_slug = ? AND ((task_id IS NULL AND ? IS NULL) OR task_id = ?) AND logical_ref = ?').get(branchSlug, taskId, taskId, logicalRef) as { sequence?: number | null } | undefined;
+  return (row?.sequence ?? 0) + 1;
+}
+
+function runtimeArtifactPayloadFromRow(row: RuntimeArtifactPayloadRow): RuntimeArtifactPayloadRecord {
+  return {
+    payloadId: row.payload_id,
+    runId: row.run_id,
+    sourceRunId: row.source_run_id,
+    branchSlug: row.branch_slug,
+    taskId: row.task_id,
+    logicalRef: row.logical_ref,
+    physicalPayloadPath: row.physical_payload_path,
+    artifactRole: row.artifact_role,
+    digest: row.digest,
+    sequence: row.sequence,
+    status: row.status,
+    supersedes: row.supersedes,
+    createdAt: row.created_at,
+    payload: JSON.parse(row.payload_json)
+  };
+}
+
+interface RuntimeSyncBackDecisionRow {
+  decision_id: string;
+  run_id: string;
+  branch: string;
+  task_id: string | null;
+  status: string;
+  proposal_path: string | null;
+  proposal_digest: string | null;
+  proposal_payload_id: string | null;
+  created_at: string;
+  updated_at: string;
+  payload_json: string;
+}
+
+function runtimeSyncBackDecisionFromRow(row: RuntimeSyncBackDecisionRow): RuntimeSyncBackDecisionRecord {
+  const parsed = JSON.parse(row.payload_json) as { payload?: unknown; reasons?: unknown };
+  return {
+    decisionId: row.decision_id,
+    runId: row.run_id,
+    branch: row.branch,
+    taskId: row.task_id,
+    status: row.status,
+    proposalPath: row.proposal_path,
+    proposalDigest: row.proposal_digest,
+    proposalPayloadId: row.proposal_payload_id,
+    reasons: Array.isArray(parsed.reasons) ? parsed.reasons.filter((reason): reason is string => typeof reason === 'string') : [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    payload: parsed.payload ?? null
+  };
+}
+
+interface RuntimeDurableGapRow {
+  gap_id: string;
+  partition: string;
+  task_id: string | null;
+  run_id: string | null;
+  stage: string | null;
+  gate_name: string | null;
+  source: RuntimeDurableGapSource;
+  category: string;
+  severity: RuntimeDurableGapSeverity;
+  status: RuntimeDurableGapStatus;
+  message: string;
+  recommendation: string | null;
+  evidence_refs_json: string;
+  proposal_refs_json: string;
+  source_refs_json: string;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  payload_json: string;
+}
+
+function runtimeDurableGapFromRow(row: RuntimeDurableGapRow): RuntimeDurableGapRecord {
+  return {
+    gapId: row.gap_id,
+    partition: row.partition,
+    taskId: row.task_id,
+    runId: row.run_id,
+    stage: row.stage,
+    gate: row.gate_name,
+    source: row.source,
+    category: row.category,
+    severity: row.severity,
+    status: row.status,
+    message: row.message,
+    recommendation: row.recommendation,
+    evidenceRefs: parseStringList(row.evidence_refs_json),
+    proposalRefs: parseStringList(row.proposal_refs_json),
+    sourceRefs: parseStringList(row.source_refs_json),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    closedAt: row.closed_at,
+    payload: JSON.parse(row.payload_json)
+  };
+}
+
+function assertDurableGapStatusAuthority(source: RuntimeDurableGapSource, status: RuntimeDurableGapStatus): void {
+  if (terminalGapStatus(status) && source !== 'runtime' && source !== 'gate_policy' && source !== 'doctor') {
+    throw new Error(`Durable gap terminal status ${status} cannot be written by ${source}.`);
+  }
+}
+
+function terminalGapStatus(status: RuntimeDurableGapStatus): boolean {
+  return status === 'resolved' || status === 'waived' || status === 'superseded';
+}
+
+function parseStringList(raw: string): string[] {
+  const parsed = JSON.parse(raw) as unknown;
+  return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+}
+
 interface RuntimeProjectionRow {
   projection_type: string;
   scope_key: string;
@@ -461,6 +1141,21 @@ function asRuntimeProjectionEnvelope<TPayload>(payload: unknown): RuntimeProject
   }
   const candidate = payload as Partial<RuntimeProjectionEnvelope<TPayload>>;
   return candidate.contract === RUNTIME_PROJECTION_ENVELOPE_CONTRACT_VERSION ? candidate as RuntimeProjectionEnvelope<TPayload> : null;
+}
+
+function appendRuntimeScopeClauses(clauses: string[], params: string[], input: { partition?: string | null; runId?: string | null; taskId?: string | null }): void {
+  if (input.partition) {
+    clauses.push('partition = ?');
+    params.push(input.partition);
+  }
+  if (input.runId) {
+    clauses.push('run_id = ?');
+    params.push(input.runId);
+  }
+  if (input.taskId) {
+    clauses.push('task_id = ?');
+    params.push(input.taskId);
+  }
 }
 
 export function runtimeScopedId(...parts: string[]): string {

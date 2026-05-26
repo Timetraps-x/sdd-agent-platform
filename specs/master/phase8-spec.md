@@ -6,12 +6,18 @@ Converge the Phase 7 SDD runtime into a unified coding runtime: lifecycle depth 
 
 Phase 8 is a full architecture convergence phase, not a Phase 8.0 sub-slice. Its purpose is to make the platform better for real coding work: safer lifecycle depth, clearer control ownership, higher-quality evidence, less main-context overload, and more efficient parallel/background analysis.
 
+## Current Phase 8.3-8.19 execution boundary
+
+The original Phase 8 convergence work established runtime primitives for lifecycle risk, stage handoff, work units, context offload, subagents, `sdd test task`, sync-back, status, doctor, and ship. Those primitives are now treated as foundation/provenance for the remaining Phase 8.x work.
+
+Phase 8.3-8.12 completed professional capability runtime, workflow UX, workflow memory authority, latest eligible selection, and task-centric evidence read models. Phase 8.13-8.18 continues that foundation by repartitioning workflow document ownership, adding semantic contract hashes and durable gaps, introducing authority-bounded agent-team/advisor evidence, implementing hybrid workflow gates, separating validation waves from review gates, and consolidating migration/Phase 9 readiness. Phase 8.19 refines the `/sdd:tasks -> /sdd:do -> /sdd:test` orchestration so implementation can progress sequentially without per-task validation blocking and validation can run at batch/wave boundaries.
+
 ## In scope
 
 - Introduce a coding fact and lifecycle risk decision layer that is independent from agent/team/subagent modeling.
 - Convert or adapt the current `TaskRiskProfile` into risk signals consumed by a new coding risk profile and lifecycle risk decision.
 - Define lifecycle risk decisions in terms of required stages, skipped stages, blocked stages, required evidence, review requirements, approval policy, and human checkpoint requirements.
-- Make status, doctor, sync-back, ship, stage handoff, and test evidence consume lifecycle risk decisions instead of independently reinterpreting risk.
+- Make status, doctor, low-level sync-back diagnostics, ship, stage handoff, and test evidence consume lifecycle/gate decisions instead of independently reinterpreting risk.
 - Introduce stage runtime contracts for active stage ownership and workflow handoff between specialist stage agents.
 - Distinguish workflow stage handoff from Claude-style subagent dispatch.
 - Introduce work unit contracts for main-agent, co-main-agent, and subagent work.
@@ -19,7 +25,7 @@ Phase 8 is a full architecture convergence phase, not a Phase 8.0 sub-slice. Its
 - Enforce the project subagent boundary: subagents do not edit production code, do not own lifecycle control, do not require independent worktrees, may write test code when explicitly allowed, and return non-authoritative results by default.
 - Reframe context/token optimization as context load, delegation pressure, scoped context handoff, and context offload.
 - Keep byte/token accounting only as guardrail, diagnostics, or per-context safety, not as the primary optimization model.
-- Unify `/sdd:test` so it executes validation commands, collects evidence, evaluates acceptance coverage, and prepares sync-back readiness in one user-facing lifecycle stage.
+- Unify `/sdd:test` so it consumes `verify.md`, executes validation commands or waves, collects evidence, evaluates acceptance coverage, and invokes workflow gates without becoming the `verify.md` author or normal sync-back step.
 - Keep low-level `sdd verify task` only as compatibility or diagnostic capability, not as a primary `/sdd:` lifecycle stage.
 - Prepare a Phase 9 handoff for code graph signals without implementing code graph in Phase 8.
 - Persist new runtime decisions initially through artifacts/projections, with a path to stable Runtime Store schema once contracts settle.
@@ -55,7 +61,7 @@ Phase 8 is a full architecture convergence phase, not a Phase 8.0 sub-slice. Its
 - AC-14: High context load scenarios recommend or require summarize/offload/subagent dispatch instead of simply trimming optional context.
 - AC-15: Statusline and doctor surface context load/delegation pressure rather than treating token health as the primary readiness concept.
 - AC-16: `/sdd:test` executes commands, records command outputs, maps evidence to acceptance refs, evaluates AC coverage, and returns a unified test evidence result.
-- AC-17: `/sdd:test` PASS no longer recommends `sdd verify task`; it recommends sync-back inspection or apply according to policy.
+- AC-17: `/sdd:test` PASS no longer recommends `sdd verify task` or mechanical sync-back as the next happy-path step; normal next intent is decision card if needed or `/sdd:ship`, while low-level recovery commands remain explicit diagnostics.
 - AC-18: Low-level verify remains available only as compatibility/diagnostic behavior and is not exposed as a primary slash lifecycle stage.
 - AC-19: Code graph scope is explicitly deferred to Phase 9; Phase 8 keeps only optional signal extension points where needed.
 - AC-20: No Phase 8 command, status, doctor, ship, sync-back, or `/sdd:test` gate depends on code graph signals.

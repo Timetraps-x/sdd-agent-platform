@@ -12,10 +12,13 @@ import { getProjectStatus } from '../status/project-status.js';
 import { doctor } from '../doctor/doctor.js';
 import { readArtifact, writeArtifact } from '../run-state/artifacts.js';
 import { inspectRun } from '../run-state/inspect-run.js';
+import { readTaskEvidenceView } from '../run-state/task-evidence.js';
 import { rebuildLocalRunIndex } from '../run-state/run-index.js';
 import { readRunEvents } from '../run-state/events.js';
 import { createRun, readRunState } from '../run-state/run-state.js';
+import { recordRuntimeArtifactPayload, runtimeScopedId } from '../storage/runtime-store.js';
 import { validResultArtifact, validTaskMarkdown, validTrustEvidence, writeBranchDocs } from '../test-support/fixtures.js';
+import { writeVerifyContract } from './verify-contract.js';
 import { bindTestRunState } from '../test-support/run-state.js';
 import { renderSingleTaskLoopResult } from './rendering.js';
 import { runSingleTaskLoop } from './single-task-loop.js';
@@ -32,6 +35,7 @@ test('runSingleTaskLoop completes from supplied review and validation artifacts 
     await initProject(root);
     await execFileAsync('git', ['init'], { cwd: root });
     await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []));
+    await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
     const state = await createRun(root, { runId: 'run-1' });
     await bindTestRunState(root, state.runId, 'feature', 'T1');
     await writeArtifact(root, state.runId, 'review-T1.md', validResultArtifact('reviewer', 'T1', 'PASS', 'artifacts/review-T1.md'));
@@ -50,6 +54,21 @@ test('runSingleTaskLoop completes from supplied review and validation artifacts 
     const doctorReport = await doctor(root, { latestOnly: true });
     const events = stringifyEvents(await readRunEvents(root, state.runId));
     const tasksMarkdown = await readFile(path.join(root, 'specs', 'feature', 'tasks.md'), 'utf8');
+    await execFileAsync('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await recordRuntimeArtifactPayload(root, {
+      payloadId: runtimeScopedId(state.runId, 'artifacts/validation-T2.md', 'foreign-task'),
+      runId: state.runId,
+      sourceRunId: state.runId,
+      branchSlug: 'feature',
+      taskId: 'T2',
+      logicalRef: 'artifacts/validation-T2.md',
+      physicalPayloadPath: 'artifacts/validation-T2-run-1-foreign-task.md',
+      artifactRole: 'validation',
+      digest: 'foreign-task',
+      status: 'active',
+      payload: { logicalRef: 'artifacts/validation-T2.md' }
+    });
+    const taskEvidence = await readTaskEvidenceView(root, { branch: 'feature', taskId: 'T1' });
 
     assert.equal(result.status, 'completed');
     assert.deepEqual(result.acceptedArtifacts, ['artifacts/review-T1.md', 'artifacts/validation-T1.md']);
@@ -59,7 +78,7 @@ test('runSingleTaskLoop completes from supplied review and validation artifacts 
     assert.equal(restored.syncBack.proposalPath, 'artifacts/sync-back-proposal.md');
     assert.equal(ingestionInspection.valid, true);
     assert.deepEqual(ingestionInspection.records.map((record) => record.delegationId), ['B-T1-reviewer-001', 'B-T1-validator-001']);
-    assert.equal(doctorReport.status, 'WARN');
+    assert.equal(doctorReport.status, 'FAIL');
     assert.match(events, /task_selected/);
     assert.match(events, /review_passed/);
     assert.match(events, /validation_passed/);
@@ -67,6 +86,45 @@ test('runSingleTaskLoop completes from supplied review and validation artifacts 
     assert.match(events, /delegation_completed/);
     assert.doesNotMatch(events, /agent_completed/);
     assert.match(tasksMarkdown, /status: pending/);
+    assert.equal(taskEvidence.latestEligibleRun?.runId, state.runId);
+    assert.equal(taskEvidence.compatibility, 'compatible');
+    assert.equal(taskEvidence.payloads.active.some((payload) => payload.logicalRef === 'artifacts/sync-back-proposal.md'), true);
+    assert.equal(taskEvidence.payloads.all.some((payload) => payload.taskId === 'T2'), false);
+    assert.equal(taskEvidence.validation.runValidation?.status, 'pass');
+    assert.equal(taskEvidence.syncBackDecision?.status, 'proposed');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('runSingleTaskLoop blocks rejected validation ingestion without accepting the artifact', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-loop-rejected-validation-'));
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []));
+    const state = await createRun(root, { runId: 'run-1' });
+    await bindTestRunState(root, state.runId, 'feature', 'T1');
+    await writeArtifact(root, state.runId, 'review-T1.md', validResultArtifact('reviewer', 'T1', 'PASS', 'artifacts/review-T1.md'));
+    await writeArtifact(root, state.runId, 'validation-T1.md', validResultArtifact('validator', 'T1', 'PASS', 'artifacts/validation-T1.md'));
+
+    const result = await runSingleTaskLoop(root, {
+      runId: state.runId,
+      branch: 'feature',
+      taskId: 'T1',
+      reviewArtifact: 'artifacts/review-T1.md',
+      validationArtifact: 'artifacts/validation-T1.md'
+    });
+    const restored = await readRunState(root, state.runId);
+    const ingestionInspection = await inspectArtifactResultIngestions(root, state.runId);
+
+    assert.equal(result.status, 'blocked');
+    assert.equal(restored.status, 'blocked');
+    assert.equal(restored.validation.status, 'blocked');
+    assert.deepEqual(result.acceptedArtifacts, ['artifacts/review-T1.md', 'artifacts/gap-report-T1.md']);
+    assert.equal(restored.artifacts.some((artifact) => artifact.path === 'artifacts/validation-T1.md'), false);
+    assert.equal(ingestionInspection.valid, true);
+    assert.equal(ingestionInspection.records.find((record) => record.artifactPath === 'artifacts/validation-T1.md')?.status, 'rejected');
+    assert.equal(result.gaps.some((gap) => /UNSOURCED_PASS/.test(gap.message)), true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -104,6 +162,7 @@ test('runSingleTaskLoop blocks on missing reviewer artifact and creates gap prop
     assert.match(rendered, /physical artifact files belong under branch evidence \.sdd\/runs\/<branchSlug>\/evidence\/artifacts\//);
     assert.match(rendered, /artifact_path_scope=CLI flags use run-relative artifacts\/<file>/);
     assert.equal(restored.status, 'blocked');
+    assert.match(restored.artifactRoot, /\.sdd[\\/]runs[\\/]feature[\\/]evidence/);
     assert.match(gapReport, /reviewer artifact was not supplied/);
     assert.match(proposal, /Proposal only/);
     const events = stringifyEvents(await readRunEvents(root, state.runId));
@@ -185,9 +244,10 @@ test('runSingleTaskLoop persists agent and team evidence records', async () => {
     assert.equal(teamSession.teamMode.costClass, 'low');
     assert.match(teamSession.teamMode.reason, /review|validation/i);
     assert.equal(inspection.taskRunEvidence.teamSessions.length, inspection.teamSessions.length);
-    assert.equal(status.latestRunEvidence?.routePreflight, true);
-    assert.equal(status.latestRunEvidence?.agentExecutions, 2);
-    assert.equal(status.latestRunEvidence?.teamSessions, 1);
+    const rejectedRun = status.latestEligibleRunsByTask.flatMap((selection) => selection.rejected).find((candidate) => candidate.runId === result.runId);
+    assert.equal(rejectedRun?.reasons.includes('Run is blocked.'), true);
+    assert.equal(inspection.taskRunEvidence.agentExecutions.length, 2);
+    assert.equal(inspection.taskRunEvidence.teamSessions.length, 1);
     assert.equal(report.checks.some((check) => check.check === 'agent_team_execution_records' && /agent execution record/.test(check.message)), true);
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -188,7 +188,7 @@ User / Claude Code
   |
   v
 Commands / Skills Layer
-  /sdd /sdd:spec /sdd:plan /sdd:tasks /sdd:do /sdd:test /sdd:sync-back /sdd:ship /sdd:doctor
+  /sdd /sdd:spec /sdd:plan /sdd:tasks /sdd:do /sdd:test /sdd:ship /sdd:doctor
   |
   v
 Lifecycle Decision Layer
@@ -452,7 +452,7 @@ Phase 1.0 已完成独立调研、Baseline 对比和最终模型定稿。Phase 1
 lifecycle decision -> minimal sufficient path
 direct: intent -> implement -> minimal validation
 compact: intent/mini-spec -> task boundary -> implement -> validation
-full: spec -> plan -> tasks -> implement -> verify -> sync-back
+full: spec -> plan -> tasks -> implement -> test -> decision card if needed -> ship
 research: research -> options -> decision -> architecture artifact -> implementation spec
 ```
 
@@ -664,7 +664,7 @@ Phase 2 会优先产品化入口投影 adapter；如果后续需要复杂项目 
 - 读写 state/events。
 - 校验 artifact。
 - 检查 doctor。
-- 生成 sync-back proposal。
+- 仅在显式诊断/恢复/replay/兼容场景生成 sync-back proposal。
 - 返回结构化退出状态。
 
 ### 15.2 Claude Code Command 负责

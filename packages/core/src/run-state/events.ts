@@ -1,7 +1,7 @@
 
 import path from 'node:path';
 import { EVENT_LOG_CONTRACT } from '../contracts.js';
-import { getRunDir } from '../runtime-paths.js';
+import { getLegacyRunDir } from '../runtime-paths.js';
 
 import { importLegacyRunEventsIfNeeded, readRuntimeRunEvents, recordRuntimeEvent } from '../storage/runtime-store.js';
 import type { RuntimeEvent } from './model.js';
@@ -21,7 +21,7 @@ export async function readRunEvents(projectRoot: string, runId: string): Promise
   if (storedEvents.length > 0) {
     return storedEvents;
   }
-  const eventPath = path.join(getRunDir(projectRoot, runId), 'events.jsonl');
+  const eventPath = path.join(getLegacyRunDir(projectRoot, runId), 'events.jsonl');
   await importLegacyRunEventsIfNeeded(projectRoot, runId, eventPath);
   return readRuntimeRunEvents(projectRoot, runId);
 }

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { SDD_RESULT_CONTRACT, SDD_RESULT_VERSION } from '../contracts.js';
 import { artifactKind, writeArtifact } from '../run-state/artifacts.js';
 import { appendEvent } from '../run-state/events.js';
-import type { RunState } from '../run-state/model.js';
+import type { RunState, RunStateTaskRuntime } from '../run-state/model.js';
 import { createRun, readRunState, writeRunState } from '../run-state/run-state.js';
 import { resolveSddContext } from '../sdd-docs/context.js';
 import { bindRunStateToTask } from '../sdd-docs/run-binding.js';
@@ -13,6 +13,7 @@ import type { TeamModeActivation } from '../router/route-cache.js';
 import { routeSddTask } from '../router/route-sdd-task.js';
 import { buildAgentExecutionRecord, buildTeamSessionRecord, writeAgentExecutionRecord, writeTeamSessionRecord } from '../execution/agent-execution-records.js';
 import { runBackgroundExecutor } from '../execution/background-executor.js';
+import { recordRuntimeSyncBackDecision, runtimeScopedId } from '../storage/runtime-store.js';
 
 export type SingleTaskLoopStatus = 'completed' | 'blocked' | 'failed';
 
@@ -92,11 +93,22 @@ export async function runSingleTaskLoop(projectRoot: string, options: SingleTask
       status: 'blocked',
       phase: 'do',
       taskId: options.taskId,
-      taskState: { status: 'blocked', gaps: allGaps, artifacts: [gapArtifact.runRelativePath] },
+      taskState: buildRuntimeTaskState(inspected.task, 'blocked', 'blocked', allGaps, [gapArtifact.runRelativePath]),
       validationStatus: 'blocked',
       syncBackProposalPath: proposal.runRelativePath,
       syncBackProposalDigest: proposal.digest,
       artifacts: [{ path: gapArtifact.runRelativePath, kind: 'gap-report', task: options.taskId, agent: 'runtime' }]
+    });
+    await recordLoopSyncBackDecision(projectRoot, {
+      runId,
+      branch,
+      taskId: options.taskId,
+      status: 'proposed',
+      proposalPath: proposal.runRelativePath,
+      proposalDigest: proposal.digest,
+      proposalPayloadId: proposal.payloadId,
+      reasons: allGaps.map((gap) => `${gap.severity} ${gap.type} ${gap.field}: ${gap.message}`),
+      payload: { sourceVerifyStatus: 'blocked', artifacts: [gapArtifact.runRelativePath] }
     });
     await appendEvent(projectRoot, runId, {
       event: 'gap_detected',
@@ -135,11 +147,11 @@ export async function runSingleTaskLoop(projectRoot: string, options: SingleTask
     data: { task: options.taskId, title: inspected.task.title, source: inspected.task.source }
   });
 
-  const steps = buildLoopSteps(options.taskId, options);
+  const steps = buildLoopSteps(options.taskId, options, inspected.task);
   const acceptedArtifacts: string[] = [];
   const gaps: SddTaskGap[] = [];
   let terminalStatus: SingleTaskLoopStatus = 'completed';
-  let validationStatus: RunState['validation']['status'] = 'pass';
+  let validationStatus: RunState['validation']['status'] = 'not_run';
 
   for (const step of steps) {
     const stepRouteDecision = await routeSddTask(projectRoot, { taskId: options.taskId, branch, agent: step.agent, teamModeEnabled: options.teamModeEnabled, teamModeActivation: options.teamModeActivation, approved: options.approved });
@@ -194,7 +206,7 @@ export async function runSingleTaskLoop(projectRoot: string, options: SingleTask
       approved: options.approved
     });
 
-    if (!result.ingestion || !result.ingestion.resultStatus) {
+    if (!result.ingestion || result.ingestion.status !== 'accepted' || !result.ingestion.resultStatus) {
       const issueText = result.issues.map((issue) => issue.message).join('; ') || result.message;
       const recommendation = issueText.includes('manual isolation gate') || issueText.includes('requires confirmation')
         ? 'Resolve the manual isolation or approval gate for this high-risk task before ingesting execution artifacts.'
@@ -250,16 +262,29 @@ export async function runSingleTaskLoop(projectRoot: string, options: SingleTask
     });
   }
 
-  const proposal = await writeSyncBackProposal(projectRoot, runId, options.taskId, terminalStatus === 'completed' ? 'completed' : terminalStatus, acceptedArtifacts, gaps, terminalStatus === 'completed' ? 'Ingestion-aware task loop has accepted required artifacts through the Phase 3 executor.' : terminalStatus === 'blocked' && validationStatus === 'pass_with_gaps' ? 'Ingestion-aware task loop stopped because validator returned PASS_WITH_GAPS; sync-back is a blocked gap proposal, not task completion.' : 'Ingestion-aware task loop stopped with blocking/failing evidence.');
+  const taskState = buildRuntimeTaskState(inspected.task, terminalStatus, validationStatus, gaps, acceptedArtifacts);
+  const proposalStatus = taskState.status === 'implemented_pending_validation' ? taskState.status : terminalStatus === 'completed' ? 'completed' : terminalStatus;
+  const proposal = await writeSyncBackProposal(projectRoot, runId, options.taskId, proposalStatus, acceptedArtifacts, gaps, terminalStatus === 'completed' ? 'Ingestion-aware task loop accepted implementation evidence; validation may still be pending by task contract.' : terminalStatus === 'blocked' && validationStatus === 'pass_with_gaps' ? 'Ingestion-aware task loop stopped because validator returned PASS_WITH_GAPS; sync-back is a blocked gap proposal, not task completion.' : 'Ingestion-aware task loop stopped with blocking/failing evidence.');
   await persistLoopState(projectRoot, runId, {
     status: terminalStatus,
     phase: 'do',
     taskId: options.taskId,
-    taskState: { status: terminalStatus, gaps, artifacts: acceptedArtifacts },
+    taskState,
     validationStatus,
     syncBackProposalPath: proposal.runRelativePath,
     syncBackProposalDigest: proposal.digest,
     artifacts: acceptedArtifacts.map((artifactPath) => ({ path: artifactPath, kind: artifactKind(artifactPath), task: options.taskId, agent: agentFromArtifactPath(artifactPath) }))
+  });
+  await recordLoopSyncBackDecision(projectRoot, {
+    runId,
+    branch,
+    taskId: options.taskId,
+    status: 'proposed',
+    proposalPath: proposal.runRelativePath,
+    proposalDigest: proposal.digest,
+    proposalPayloadId: proposal.payloadId,
+    reasons: gaps.map((gap) => `${gap.severity} ${gap.type} ${gap.field}: ${gap.message}`),
+    payload: { sourceVerifyStatus: terminalStatus, artifacts: acceptedArtifacts }
   });
   await appendEvent(projectRoot, runId, {
     event: 'sync_back_proposed',
@@ -298,7 +323,7 @@ export async function runSingleTaskLoop(projectRoot: string, options: SingleTask
   };
 }
 
-function buildLoopSteps(taskId: string, options: SingleTaskLoopOptions): LoopAgentStep[] {
+function buildLoopSteps(taskId: string, options: SingleTaskLoopOptions, task: SddTask | null): LoopAgentStep[] {
   const steps: LoopAgentStep[] = [
     { agent: 'implementer', suppliedArtifact: options.implementArtifact, expectedArtifact: `artifacts/implement-${taskId}.md`, required: false },
     { agent: 'reviewer', suppliedArtifact: options.reviewArtifact, expectedArtifact: `artifacts/review-${taskId}.md`, required: true }
@@ -306,15 +331,69 @@ function buildLoopSteps(taskId: string, options: SingleTaskLoopOptions): LoopAge
   if (options.debugArtifact) {
     steps.push({ agent: 'debugger', suppliedArtifact: options.debugArtifact, expectedArtifact: `artifacts/debug-${taskId}.md`, required: false });
   }
-  steps.push({ agent: 'validator', suppliedArtifact: options.validationArtifact, expectedArtifact: `artifacts/validation-${taskId}.md`, required: true });
+  steps.push({ agent: 'validator', suppliedArtifact: options.validationArtifact, expectedArtifact: `artifacts/validation-${taskId}.md`, required: requiresImmediateValidation(task) });
   return steps;
+}
+
+function requiresImmediateValidation(task: SddTask | null): boolean {
+  return !task || task.requiresVerifyBeforeNext || task.validationTiming === 'task_end';
+}
+
+function buildRuntimeTaskState(task: SddTask | null, status: SingleTaskLoopStatus, validationStatus: RunState['validation']['status'], gaps: SddTaskGap[], artifacts: string[]): RunStateTaskRuntime {
+  const implementationStatus: NonNullable<RunStateTaskRuntime['implementationStatus']> = status === 'completed' ? 'implemented' : status === 'blocked' ? 'blocked' : 'failed';
+  const verificationStatus: NonNullable<RunStateTaskRuntime['verificationStatus']> = verificationStatusForLoop(task, status, validationStatus);
+  return {
+    status: runtimeTaskStatus(implementationStatus, verificationStatus),
+    implementationStatus,
+    verificationStatus,
+    validationBatch: task?.validationBatch ?? null,
+    validationTiming: task?.validationTiming ?? 'task_end',
+    requiresVerifyBeforeNext: task?.requiresVerifyBeforeNext ?? true,
+    gaps,
+    artifacts
+  };
+}
+
+function verificationStatusForLoop(task: SddTask | null, status: SingleTaskLoopStatus, validationStatus: RunState['validation']['status']): NonNullable<RunStateTaskRuntime['verificationStatus']> {
+  if (validationStatus === 'pass') {
+    return 'pass';
+  }
+  if (validationStatus === 'pass_with_gaps') {
+    return 'pass_with_gaps';
+  }
+  if (validationStatus === 'blocked') {
+    return 'blocked';
+  }
+  if (validationStatus === 'fail') {
+    return 'failed';
+  }
+  if (status !== 'completed') {
+    return status === 'failed' ? 'failed' : 'blocked';
+  }
+  return task && !requiresImmediateValidation(task) ? 'pending_batch' : 'not_run';
+}
+
+function runtimeTaskStatus(implementationStatus: NonNullable<RunStateTaskRuntime['implementationStatus']>, verificationStatus: NonNullable<RunStateTaskRuntime['verificationStatus']>): string {
+  if (implementationStatus === 'implemented' && verificationStatus === 'pending_batch') {
+    return 'implemented_pending_validation';
+  }
+  if (implementationStatus === 'implemented' && verificationStatus === 'pass') {
+    return 'implemented_verified';
+  }
+  if (verificationStatus === 'pass_with_gaps' || verificationStatus === 'blocked') {
+    return 'validation_blocked';
+  }
+  if (implementationStatus === 'failed' || verificationStatus === 'failed') {
+    return 'failed';
+  }
+  return implementationStatus;
 }
 
 async function persistLoopState(projectRoot: string, runId: string, input: {
   status: SingleTaskLoopStatus;
   phase: string;
   taskId: string;
-  taskState: unknown;
+  taskState: RunStateTaskRuntime;
   validationStatus: RunState['validation']['status'];
   syncBackProposalPath: string;
   syncBackProposalDigest: string;
@@ -351,10 +430,29 @@ async function persistLoopState(projectRoot: string, runId: string, input: {
   });
 }
 
-async function writeSyncBackProposal(projectRoot: string, runId: string, taskId: string, status: string, artifacts: string[], gaps: SddTaskGap[], summary: string): Promise<{ absolutePath: string; runRelativePath: string; digest: string }> {
+async function writeSyncBackProposal(projectRoot: string, runId: string, taskId: string, status: string, artifacts: string[], gaps: SddTaskGap[], summary: string): Promise<{ absolutePath: string; runRelativePath: string; digest: string; payloadId: string }> {
   const content = `# Sync-back Proposal\n\n## ${taskId}\n\n- status: ${status}\n- summary: ${summary}\n- artifacts:\n${artifacts.length > 0 ? artifacts.map((artifact) => `  - ${artifact}`).join('\n') : '  - none'}\n- gaps:\n${gaps.length > 0 ? gaps.map((gap) => `  - [${gap.severity}] ${gap.type} ${gap.field}: ${gap.message}`).join('\n') : '  - none'}\n\n## Boundaries\n\n- Proposal only; tasks.md/spec.md/plan.md were not modified by runtime.\n- Runtime modeled agent/verify steps through supplied artifacts and contract validation; no external agent API was invoked.\n`;
+  const digest = hashDocumentContent(content);
   const written = await writeArtifact(projectRoot, runId, 'sync-back-proposal.md', content);
-  return { ...written, digest: hashDocumentContent(content) };
+  return { ...written, digest, payloadId: runtimeScopedId(runId, written.runRelativePath, digest) };
+}
+
+async function recordLoopSyncBackDecision(projectRoot: string, input: { runId: string; branch: string; taskId: string; status: string; proposalPath: string; proposalDigest: string; proposalPayloadId: string; reasons: string[]; payload: unknown }): Promise<void> {
+  const now = new Date().toISOString();
+  await recordRuntimeSyncBackDecision(projectRoot, {
+    decisionId: runtimeScopedId(input.runId, input.taskId, 'sync-back'),
+    runId: input.runId,
+    branch: input.branch,
+    taskId: input.taskId,
+    status: input.status,
+    proposalPath: input.proposalPath,
+    proposalDigest: input.proposalDigest,
+    proposalPayloadId: input.proposalPayloadId,
+    reasons: input.reasons,
+    createdAt: now,
+    updatedAt: now,
+    payload: input.payload
+  });
 }
 
 function renderLoopGapReport(taskId: string, gaps: SddTaskGap[]): string {

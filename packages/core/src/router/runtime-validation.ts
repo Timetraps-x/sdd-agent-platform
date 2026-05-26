@@ -123,11 +123,35 @@ function validateAgentSkillTeamRuntimeInspection(inspection: AgentSkillTeamRunti
     if (!source.attribution.trim()) {
       issues.push(contractIssue(`${source.id}.attribution`, 'Capability source has no attribution.', 'Declare attribution before external material can enter the runtime registry.'));
     }
-    if (source.quarantineRequired && source.reuseDecision === 'reuse_direct') {
-      issues.push(contractIssue(`${source.id}.reuseDecision`, 'Quarantined source cannot be reused directly.', 'Use adapt_via_host_adapter or borrow_mechanism until quarantine evidence promotes the source.'));
+    if (source.permissionModel.length === 0) {
+      issues.push(contractIssue(`${source.id}.permissionModel`, 'Capability source has no permission model.', 'Declare how host/tool permissions are bounded before routing this source.'));
     }
-    if (source.quarantineRequired && sourceDeclaresUnsafeAuthority(source)) {
+    if (source.provenanceRequirements.length === 0) {
+      issues.push(contractIssue(`${source.id}.provenanceRequirements`, 'Capability source has no provenance requirements.', 'Declare source, session, artifact, or tool provenance before external output can be cited.'));
+    }
+    if (source.hostCompatibility.length === 0) {
+      issues.push(contractIssue(`${source.id}.hostCompatibility`, 'Capability source has no host compatibility declaration.', 'Declare supported, future_adapter, or unsupported host compatibility.'));
+    }
+    if (source.allowedEvidenceTypes.length === 0) {
+      issues.push(contractIssue(`${source.id}.allowedEvidenceTypes`, 'Capability source has no allowed evidence type.', 'Declare whether output is none, candidate evidence, command output, browser snapshot, design context, execution record, or external reference.'));
+    }
+    if (source.forbiddenAuthority.length === 0 || !sourceForbidsRuntimeAuthority(source)) {
+      issues.push(contractIssue(`${source.id}.forbiddenAuthority`, 'Capability source does not forbid runtime authority.', 'External sources must forbid lifecycle, completion, sync-back, ship, and permission authority.'));
+    }
+    if (!source.quarantineRequired && source.quarantineStatus !== 'not_required') {
+      issues.push(contractIssue(`${source.id}.quarantineStatus`, 'Non-quarantined source has a quarantine status.', 'Use not_required unless quarantine is required.'));
+    }
+    if (source.quarantineRequired && source.quarantineStatus === 'not_required') {
+      issues.push(contractIssue(`${source.id}.quarantineStatus`, 'Quarantined source is missing active quarantine status.', 'Use required, quarantined, or denied for external sources that require quarantine.'));
+    }
+    if ((source.quarantineRequired || source.quarantineStatus === 'quarantined' || source.quarantineStatus === 'denied') && source.reuseDecision === 'reuse_direct') {
+      issues.push(contractIssue(`${source.id}.reuseDecision`, 'Quarantined source cannot be reused directly.', 'Use adapt_via_host_adapter, borrow_mechanism, or avoid until quarantine evidence promotes the source.'));
+    }
+    if ((source.quarantineRequired || source.quarantineStatus === 'quarantined') && sourceDeclaresUnsafeAuthority(source)) {
       issues.push(contractIssue(`${source.id}.allowedUse`, 'Quarantined source requests prompt import, direct execution, or lifecycle authority.', 'Keep external material declarative and route only through validated profiles, capabilities, and adapter mappings.'));
+    }
+    if (source.quarantineStatus === 'denied' && source.reuseDecision !== 'avoid') {
+      issues.push(contractIssue(`${source.id}.reuseDecision`, 'Denied capability source is still routable.', 'Set reuse_decision to avoid for denied or unsupported sources.'));
     }
   }
   for (const capability of inspection.skillCapabilities) {
@@ -224,6 +248,11 @@ function inspectionProfileTokenResolves(value: string, profileIds: Set<AgentProf
 
 function sourceDeclaresUnsafeAuthority(source: CapabilitySourceCatalogEntry): boolean {
   return /prompt\s*(body|import)|direct\s+execution|execute\s+(third[- ]party|external)|run\s+(agent\s+)?pack|lifecycle\s+authority|completion\s+authority|unscoped\s+write|permission\s+escalation/i.test([source.allowedUse, source.rationale].join('\n'));
+}
+
+function sourceForbidsRuntimeAuthority(source: CapabilitySourceCatalogEntry): boolean {
+  const forbidden = source.forbiddenAuthority.join('\n').toLowerCase();
+  return ['lifecycle', 'stage completion', 'sync-back', 'ship', 'permission'].every((term) => forbidden.includes(term));
 }
 
 function builtInProfileAliasTarget(value: string): AgentProfileId | null {

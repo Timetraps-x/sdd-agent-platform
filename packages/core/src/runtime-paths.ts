@@ -25,9 +25,13 @@ export function getRuntimeStorePath(projectRoot: string): string {
   return path.join(getSddDir(projectRoot), 'runtime.sqlite');
 }
 
-export function getRunDir(projectRoot: string, runId: string): string {
+export function getLegacyRunDir(projectRoot: string, runId: string): string {
   assertSafePathSegment(runId, 'runId');
   return path.join(getRunsDir(projectRoot), runId);
+}
+
+export function getRunDir(projectRoot: string, runId: string): string {
+  return getLegacyRunDir(projectRoot, runId);
 }
 
 export function getBranchRunRoot(projectRoot: string, branchSlug: string): string {
@@ -48,24 +52,44 @@ export function getEvidenceAttachmentPath(projectRoot: string, branchSlug: strin
   return resolved;
 }
 
+export function getLegacyArtifactsDir(projectRoot: string, runId: string): string {
+  return path.join(getLegacyRunDir(projectRoot, runId), 'artifacts');
+}
+
 export function getArtifactsDir(projectRoot: string, runId: string): string {
-  return path.join(getRunDir(projectRoot, runId), 'artifacts');
+  return getLegacyArtifactsDir(projectRoot, runId);
+}
+
+export function getLegacyAgentExecutionsDir(projectRoot: string, runId: string): string {
+  return path.join(getLegacyRunDir(projectRoot, runId), 'agent-executions');
 }
 
 export function getAgentExecutionsDir(projectRoot: string, runId: string): string {
-  return path.join(getRunDir(projectRoot, runId), 'agent-executions');
+  return getLegacyAgentExecutionsDir(projectRoot, runId);
+}
+
+export function getLegacyTeamSessionsDir(projectRoot: string, runId: string): string {
+  return path.join(getLegacyRunDir(projectRoot, runId), 'team-sessions');
 }
 
 export function getTeamSessionsDir(projectRoot: string, runId: string): string {
-  return path.join(getRunDir(projectRoot, runId), 'team-sessions');
+  return getLegacyTeamSessionsDir(projectRoot, runId);
+}
+
+export function getLegacyWorkerRuntimesDir(projectRoot: string, runId: string): string {
+  return path.join(getLegacyRunDir(projectRoot, runId), 'worker-runtimes');
 }
 
 export function getWorkerRuntimesDir(projectRoot: string, runId: string): string {
-  return path.join(getRunDir(projectRoot, runId), 'worker-runtimes');
+  return getLegacyWorkerRuntimesDir(projectRoot, runId);
+}
+
+export function getLegacyInvocationLedgerPath(projectRoot: string, runId: string): string {
+  return path.join(getLegacyRunDir(projectRoot, runId), 'invocations.jsonl');
 }
 
 export function getInvocationLedgerPath(projectRoot: string, runId: string): string {
-  return path.join(getRunDir(projectRoot, runId), 'invocations.jsonl');
+  return getLegacyInvocationLedgerPath(projectRoot, runId);
 }
 
 export function getRouteCacheDir(projectRoot: string): string {
@@ -77,28 +101,44 @@ export function getRouteCachePath(projectRoot: string, key: string): string {
   return path.join(getRouteCacheDir(projectRoot), `${key}.json`);
 }
 
-export function getWorkerRuntimeRecordPath(projectRoot: string, runId: string, runtimeId: string): string {
+export function getLegacyWorkerRuntimeRecordPath(projectRoot: string, runId: string, runtimeId: string): string {
   assertSafePathSegment(runtimeId, 'runtimeId');
-  return path.join(getWorkerRuntimesDir(projectRoot, runId), `${runtimeId}.json`);
+  return path.join(getLegacyWorkerRuntimesDir(projectRoot, runId), `${runtimeId}.json`);
+}
+
+export function getWorkerRuntimeRecordPath(projectRoot: string, runId: string, runtimeId: string): string {
+  return getLegacyWorkerRuntimeRecordPath(projectRoot, runId, runtimeId);
+}
+
+export function getLegacyAgentExecutionRecordPath(projectRoot: string, runId: string, executionId: string): string {
+  assertSafePathSegment(executionId, 'executionId');
+  return path.join(getLegacyAgentExecutionsDir(projectRoot, runId), `${executionId}.json`);
 }
 
 export function getAgentExecutionRecordPath(projectRoot: string, runId: string, executionId: string): string {
-  assertSafePathSegment(executionId, 'executionId');
-  return path.join(getAgentExecutionsDir(projectRoot, runId), `${executionId}.json`);
+  return getLegacyAgentExecutionRecordPath(projectRoot, runId, executionId);
+}
+
+export function getLegacyTeamSessionRecordPath(projectRoot: string, runId: string, teamId: string): string {
+  assertSafePathSegment(teamId, 'teamId');
+  return path.join(getLegacyTeamSessionsDir(projectRoot, runId), `${teamId}.json`);
 }
 
 export function getTeamSessionRecordPath(projectRoot: string, runId: string, teamId: string): string {
-  assertSafePathSegment(teamId, 'teamId');
-  return path.join(getTeamSessionsDir(projectRoot, runId), `${teamId}.json`);
+  return getLegacyTeamSessionRecordPath(projectRoot, runId, teamId);
 }
 
-export function getArtifactPath(projectRoot: string, runId: string, relativeArtifactPath: string): string {
-  const artifactsDir = getArtifactsDir(projectRoot, runId);
+export function getLegacyArtifactPath(projectRoot: string, runId: string, relativeArtifactPath: string): string {
+  const artifactsDir = getLegacyArtifactsDir(projectRoot, runId);
   const resolved = path.resolve(artifactsDir, relativeArtifactPath);
   if (!resolved.startsWith(path.resolve(artifactsDir) + path.sep) && resolved !== path.resolve(artifactsDir)) {
     throw new Error(`Artifact path escapes artifacts directory: ${relativeArtifactPath}`);
   }
   return resolved;
+}
+
+export function getArtifactPath(projectRoot: string, runId: string, relativeArtifactPath: string): string {
+  return getLegacyArtifactPath(projectRoot, runId, relativeArtifactPath);
 }
 
 export function getRunRelativeArtifactPath(artifactRootRelativePath: string): string {

@@ -6,25 +6,28 @@ sdd_tool: claude-code
 sdd_artifact_kind: command
 sdd_artifact_id: sdd-test
 sdd_source: sdd-agent-platform
-sdd_hash: sha256:ed5e15bd26d5c3f8bd614cd1a94658f5597e985fbcafa2cd39c5eb401ec84f43
+sdd_hash: sha256:2739e774a6f23f820c25a99a64c278900522b8be083a24d3e042a3a7f82ec8d0
 ---
 
-Execute task validation commands, capture command output, evaluate acceptance evidence coverage, and return one unified test judgment for the task.
+Execute validation from the frozen tasks.md + verify.md contract, capture command output, evaluate acceptance evidence coverage, and return one unified test or validation-wave judgment.
 
 Run:
 
 ```bash
 sdd status
 sdd instructions test --json
-sdd verifies inspect --branch <branch>
+# sdd test consumes the current verify.md contract and blocks if it is missing or stale; do not generate verify.md here.
 sdd test task <task_id> --branch <branch>
+sdd test batch <batch_id> --branch <branch>
+sdd test wave --branch <branch> --wave <n>
 ```
 
 Workflow:
 
-1. Confirm `verify.md` exists and is current for the selected branch.
-2. Run `sdd test task <task_id> --branch <branch>` to execute task validation commands and evaluate mapped acceptance coverage; use `--command` only for a deliberate narrowed override.
-3. Treat generated command logs, test index, validator artifact, and unified evidence projection as runtime evidence references, not as workflow documents.
-4. If `/sdd:test` returns PASS, proceed to `/sdd:sync-back` / `sdd sync-back inspect`; if it returns FAIL or BLOCKED, fix the reported command or evidence gaps and rerun `/sdd:test`.
+1. Confirm `verify.md` exists and is current for the selected branch; if it is missing or stale, return to `/sdd:tasks` or use explicit `sdd verifies write` recovery before testing.
+2. Use `sdd test task <task_id>` for strict or task_end tasks, or for deliberate narrowed overrides with `--command`, `--run`, `--command-json`, `--command-file`, or passthrough argv.
+3. For batch_end or wave_end tasks, use the verify-declared `sdd test batch <batch_id>` or `sdd test wave` boundary so accumulated implementation evidence is judged together; default `sdd test task` routes batch_end tasks to their batch and wave_end tasks to their wave boundary.
+4. Treat generated command logs, test index, validator artifact, acceptance maps, and workflow gate decisions as runtime evidence references, not as workflow documents.
+5. If validation returns PASS, proceed to a decision card if policy requires one, otherwise run `sdd ship --branch <branch> --dry-run`; if it returns FAIL or BLOCKED, fix the reported command or evidence gaps and rerun the same test boundary.
 
-Do not auto-fix failures, create sync-back proposals, commit, publish, or treat command success alone as semantic PASS.
+Do not auto-fix failures, author or refresh `verify.md`, mutate `tasks.md`, apply sync-back, commit, publish, or treat command success alone as semantic PASS.

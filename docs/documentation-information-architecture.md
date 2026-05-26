@@ -2,16 +2,16 @@
 
 ## 目标
 
-本文件是 Phase 6.6 后的 reference-aware 文档信息架构基线。它把用户文档、AI/tool 入口说明、架构文档、研究历史、runtime contract assets、SDD execution archive、generated AI entries 分开，避免把可执行合同、生成文件或历史证据当成普通 Markdown 迁移。
+本文件是当前 reference-aware 文档信息架构基线。它把用户文档、AI/tool 入口说明、架构文档、研究历史、runtime contract assets、SDD execution archive、generated AI entries 分开，避免把可执行合同、生成文件或历史证据当成普通 Markdown 迁移。
 
 ## 当前入口地图
 
 | 入口 | 面向对象 | 当前职责 |
 |---|---|---|
 | `README.md` | 新用户 / 维护者 | 项目定位、快速开始、文档地图、当前主线状态。 |
-| `docs/user-guide.md` | 人类用户 | 安装、初始化、branch/partition、任务执行、verify、sync-back、常见问题。 |
-| `docs/ai-readme.md` | Claude Code / AI 操作者 | status-first 执行规则、task boundary、artifact、sync-back 策略。 |
-| `docs/architecture/sdd-agent-platform-architecture.md` | 平台维护者 | 当前架构、contract 分层、Phase 8 coding runtime convergence 与 Phase 9 code graph handoff。 |
+| `docs/user-guide.md` | 人类用户 | 安装、初始化、branch/partition、任务执行、`sdd test` 门禁、ship/doctor、诊断入口和常见问题。 |
+| `docs/ai-readme.md` | Claude Code / AI 操作者 | status-first 执行规则、task boundary、artifact、test gate、sync-back 诊断策略。 |
+| `docs/architecture/sdd-agent-platform-architecture.md` | 平台维护者 | 当前架构、contract 分层、Phase 8 coding runtime convergence 与后续 code graph signals。 |
 | `docs/architecture/command-information-architecture.md` | 平台维护者 | CLI 命令分层、用户入口和 advanced/runtime 命令边界。 |
 | `specs/master/phases/PHASE_STATUS.md` | 平台维护者 | 阶段完成状态事实源；当前主线到 Phase 8 coding runtime convergence completed，Phase 9 code graph signals planned。 |
 

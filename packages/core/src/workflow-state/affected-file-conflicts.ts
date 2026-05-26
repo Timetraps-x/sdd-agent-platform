@@ -40,6 +40,11 @@ export function affectedFileConflictsForSelectedRun(states: RunState[], selected
   return conflicts.sort((left, right) => left.file.localeCompare(right.file) || left.partition.localeCompare(right.partition) || left.taskId.localeCompare(right.taskId) || left.runId.localeCompare(right.runId));
 }
 
+export function affectedFileConflictsForSelectedRuns(states: RunState[], selectedRuns: RunState[]): WorkflowAffectedFileConflict[] {
+  const conflicts = selectedRuns.flatMap((selected) => affectedFileConflictsForSelectedRun(states, selected));
+  return uniqueBy(conflicts, (conflict) => `${conflict.file}:${conflict.partition}:${conflict.taskId}:${conflict.runId}`);
+}
+
 function isAffectedFileConflictCandidate(candidate: RunState, selected: RunState): candidate is RunState & { partition: string; taskId: string } {
   if (candidate.runId === selected.runId || candidate.status === 'archived' || !candidate.partition || !candidate.taskId) {
     return false;
@@ -54,7 +59,7 @@ function isAffectedFileConflictCandidate(candidate: RunState, selected: RunState
 }
 
 function isActiveAffectedFileRun(state: RunState): boolean {
-  return state.status === 'created' || state.status === 'running' || state.syncBack.status === 'proposed';
+  return state.status === 'created' || state.status === 'running';
 }
 
 function selectedSupersedesCandidate(selected: RunState, candidate: RunState): boolean {
@@ -76,4 +81,16 @@ function isNonAuthoritativeForegroundRun(state: RunState): boolean {
   }
   const delegations = Object.values(state.delegations);
   return delegations.length > 0 && delegations.every((delegation) => delegation.runMode === 'foreground' && !delegation.blocking && !delegation.requiredForPhaseExit);
+}
+
+function uniqueBy<T>(items: T[], keyOf: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = keyOf(item);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }

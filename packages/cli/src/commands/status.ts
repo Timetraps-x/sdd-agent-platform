@@ -19,14 +19,14 @@ export async function handleStatusCommand(projectRoot: string, command: string |
     const projection = await getStatuslineProjection(projectRoot, readBranchContext(statusArgs));
     const json = wantsJson(statusArgs);
     return {
-      exitCode: projection.taskHealth === 'blocked' || projection.runtimeHealth === 'blocked' || projection.evidenceHealth === 'blocked' ? 1 : 0,
+      exitCode: 0,
       output: json ? jsonOutput(projection, statusArgs) : renderStatuslineProjection(projection)
     };
   }
   const result = await getProjectStatus(projectRoot, readBranchContext(statusArgs));
   const json = wantsJson(statusArgs);
   return {
-    exitCode: result.gaps.some((gap) => gap.severity === 'blocking') ? 1 : 0,
+    exitCode: 0,
     output: json ? jsonOutput(result, statusArgs) : renderProjectStatus(result)
   };
 }

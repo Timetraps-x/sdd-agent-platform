@@ -7,6 +7,7 @@ import path from 'node:path';
 import { initProject } from '../config/init-project.js';
 import { doctor } from '../doctor/doctor.js';
 import { graphTaskMarkdown, writeBranchDocs } from '../test-support/fixtures.js';
+import { writeVerifyContract } from '../verification/verify-contract.js';
 import { inspectWavePlan } from './wave-plan.js';
 
 test('wave planner builds dependency waves and separates file overlaps', async () => {
@@ -14,6 +15,7 @@ test('wave planner builds dependency waves and separates file overlaps', async (
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', `# Tasks\n\n${graphTaskMarkdown('W1', [], ['src/a.ts'], [])}\n${graphTaskMarkdown('W2', [], ['./src/a.ts'], [])}\n${graphTaskMarkdown('W3', ['W1'], ['src/c.ts'], [])}`);
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const plan = await inspectWavePlan(root, { branch: 'master', capabilityId: 'native-file-edit' });
 
@@ -32,6 +34,7 @@ test('wave planner routes manual gates and downstream blocked tasks', async () =
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', `# Tasks\n\n${graphTaskMarkdown('DB1', [], ['db/schema.sql'], ['database'])}\n${graphTaskMarkdown('APP1', ['DB1'], ['src/app.ts'], [])}`);
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const plan = await inspectWavePlan(root, { branch: 'master', capabilityId: 'native-file-edit' });
 

@@ -18,11 +18,45 @@ import { bindTestRunState, markTestRunReadyForSyncBack } from '../test-support/r
 import { runGoalVerify } from '../verification/goal-verify.js';
 import { inspectVerifyContract, writeVerifyContract } from '../verification/verify-contract.js';
 import { runSingleTaskLoop } from '../verification/single-task-loop.js';
+import { runSddTest } from '../verification/test-runtime.js';
 import { createDelegationRecord } from '../delegation/validation.js';
+import { recordRuntimeTestRun } from '../storage/runtime-store.js';
 import { applySyncBack } from './apply.js';
 import { inspectSyncBack } from './inspect.js';
 
 const execFileAsync = promisify(execFile);
+
+function capabilitySyncBackTaskMarkdown(taskId: string, command: string): string {
+  return `# Tasks
+
+### ${taskId}: Mapped validation task
+
+\`\`\`sdd-task
+id: ${taskId}
+status: pending
+wave: 1
+depends_on: []
+acceptance_refs:
+  - AC-1
+plan_refs:
+  - "§4 Target Design Overview"
+affected_files:
+  - docs/${taskId.toLowerCase()}.md
+validation:
+  - ${command} => AC-1
+risk:
+  - security
+\`\`\`
+
+#### Boundary
+
+Stay in validation runtime fixtures only.
+
+#### Acceptance
+
+- AC-1: Parser behavior is covered.
+`;
+}
 
 test('sync-back inspect blocks modified proposal digest', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-syncback-digest-'));
@@ -91,6 +125,89 @@ test('sync-back apply requires approval for risky complex tasks', async () => {
 
     assert.equal(applied.applied, true);
     assert.match(tasksAfterSyncBack, /status: completed/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('sync-back inspect surfaces capability readiness without making capability evidence authoritative', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-syncback-capability-readiness-'));
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'feature', capabilitySyncBackTaskMarkdown('CAPABILITY', 'node -e "process.stdout.write(\'ok\')"'));
+    await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
+
+    const tested = await runSddTest(root, {
+      branch: 'feature',
+      taskId: 'CAPABILITY',
+      approved: true,
+      commands: ['node -e "process.stdout.write(\'ok\')"']
+    });
+    const testState = await readRunState(root, tested.runId);
+    assert.equal(tested.status, 'PASS');
+    assert.equal(tested.syncBackReady, false);
+    assert.equal(testState.syncBack.status, 'not_created');
+    await markTestRunReadyForSyncBack(root, tested.runId, 'CAPABILITY');
+    const syncBack = await inspectSyncBack(root, { runId: tested.runId, branch: 'feature', taskId: 'CAPABILITY' });
+
+    assert.equal(syncBack.status, 'ready');
+    assert.equal(syncBack.capabilityReadiness.status, 'runtime_evidence_ready');
+    assert.equal(syncBack.capabilityReadiness.authoritativeForApply, false);
+    assert.deepEqual(syncBack.capabilityReadiness.requiredDomains, ['security-engineering']);
+    assert.equal(syncBack.capabilityReadiness.candidate.some((item) => item.includes('security-engineering')), true);
+    assert.equal(syncBack.capabilityReadiness.quarantined.length > 0, true);
+    assert.deepEqual(syncBack.capabilityReadiness.accepted, []);
+    assert.deepEqual(syncBack.approvalCard.capabilityReadiness, syncBack.capabilityReadiness);
+    await assert.rejects(
+      () => applySyncBack(root, { runId: tested.runId, branch: 'feature', taskId: 'CAPABILITY' }),
+      /--approved/
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('sync-back inspect blocks explicitly blocked capability readiness', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-syncback-blocked-capability-readiness-'));
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'feature', capabilitySyncBackTaskMarkdown('CAPABILITY', 'node -e "process.stdout.write(\'ok\')"'));
+    await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
+    const state = await createRun(root, { runId: 'run-1' });
+    await bindTestRunState(root, state.runId, 'feature', 'CAPABILITY');
+    await markTestRunReadyForSyncBack(root, state.runId, 'CAPABILITY');
+    const now = new Date().toISOString();
+    await recordRuntimeTestRun(root, {
+      testRunId: 'blocked-capability-test',
+      runId: state.runId,
+      partition: 'feature',
+      taskId: 'CAPABILITY',
+      status: 'PASS',
+      startedAt: now,
+      completedAt: now,
+      payload: {
+        capabilityEvidence: [{
+          class: 'blocked',
+          source: 'external_source',
+          domainOrSourceId: 'denied-source',
+          evidenceRefs: [],
+          acceptanceRefs: ['AC-1'],
+          provenanceRefs: [],
+          reason: 'Denied external capability source must not be used for sync-back.'
+        }]
+      }
+    });
+
+    const syncBack = await inspectSyncBack(root, { runId: state.runId, branch: 'feature', taskId: 'CAPABILITY' });
+
+    assert.equal(syncBack.status, 'blocked');
+    assert.equal(syncBack.capabilityReadiness.status, 'blocked');
+    assert.equal(syncBack.capabilityReadiness.blocked.includes('external_source:denied-source'), true);
+    assert.equal(syncBack.reasons.some((reason) => reason.includes('Blocked capability sources')), true);
+    await assert.rejects(
+      () => applySyncBack(root, { runId: state.runId, branch: 'feature', taskId: 'CAPABILITY' }),
+      /Blocked capability sources/
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -234,7 +351,7 @@ test('sync-back inspect reports stale verify contract as diagnostic without bloc
   }
 });
 
-test('sync-back inspect reports missing verify contract as diagnostic without blocking ready task', async () => {
+test('sync-back inspect blocks missing verify contract instead of treating it as ready', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-syncback-missing-verify-'));
   try {
     await initProject(root);
@@ -245,11 +362,11 @@ test('sync-back inspect reports missing verify contract as diagnostic without bl
 
     const syncBack = await inspectSyncBack(root, { runId: state.runId, branch: 'feature', taskId: 'T1' });
 
-    assert.equal(syncBack.status, 'ready');
-    assert.equal(syncBack.verifyContractStatus, 'WARN');
+    assert.equal(syncBack.status, 'blocked');
+    assert.equal(syncBack.verifyContractStatus, 'BLOCKED');
     assert.equal(syncBack.verifyContractIssues.some((issue) => issue.field === 'verify.md'), true);
     assert.match(syncBack.staleVerifyRecoveryCommand ?? '', /sdd verifies write --branch feature --force/);
-    assert.equal(syncBack.reasons.some((reason) => reason.includes('Verification contract document is missing.')), false);
+    assert.equal(syncBack.reasons.some((reason) => reason.includes('Workflow gate blocked sync-back: missing_documents')), true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -302,7 +419,7 @@ test('sync-back apply refreshes verify contract after tasks writeback', async ()
   }
 });
 
-test('Phase 6.5 requires approval before sync-back apply on the wrong Git branch', async () => {
+test('Phase 8.12 requires approval for sync-back on the wrong Git branch and allows explicit approved run', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-phase65-wrong-branch-'));
   try {
     await initProject(root);
@@ -315,15 +432,19 @@ test('Phase 6.5 requires approval before sync-back apply on the wrong Git branch
     await markTestRunReadyForSyncBack(root, state.runId, 'T1');
 
     const syncBack = await inspectSyncBack(root, { branch: 'feature', taskId: 'T1' });
+    const explicitSyncBack = await inspectSyncBack(root, { runId: state.runId, branch: 'feature', taskId: 'T1' });
 
     assert.equal(syncBack.status, 'ready');
     assert.equal(syncBack.applyPolicy.requiresApproval, true);
     assert.equal(syncBack.applyPolicy.reasons.some((reason) => reason.includes('Current Git branch is other')), true);
+    assert.equal(explicitSyncBack.status, 'ready');
+    assert.equal(explicitSyncBack.applyPolicy.requiresApproval, true);
+    assert.equal(explicitSyncBack.applyPolicy.reasons.some((reason) => reason.includes('Current Git branch is other')), true);
     await assert.rejects(
       () => applySyncBack(root, { branch: 'feature', taskId: 'T1' }),
-      /--approved/
+      /Current Git branch is other/
     );
-    const applied = await applySyncBack(root, { branch: 'feature', taskId: 'T1', approved: true });
+    const applied = await applySyncBack(root, { runId: state.runId, branch: 'feature', taskId: 'T1', approved: true });
     assert.equal(applied.applied, true);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -340,7 +461,9 @@ test('Phase 6.5 reports active affected file conflicts', async () => {
     await markTestRunReadyForSyncBack(root, runA.runId, 'T1');
     const runB = await createRun(root, { runId: 'run-b' });
     await bindTestRunState(root, runB.runId, 'feature', 'T2');
-    await markTestRunReadyForSyncBack(root, runB.runId, 'T2');
+    const runC = await createRun(root, { runId: 'run-c' });
+    await bindTestRunState(root, runC.runId, 'feature', 'T2');
+    await markTestRunReadyForSyncBack(root, runC.runId, 'T2');
 
     const syncBack = await inspectSyncBack(root, { runId: runA.runId, branch: 'feature', taskId: 'T1' });
     const status = await getProjectStatus(root, { branch: 'feature' });
@@ -435,7 +558,7 @@ test('sync-back blocks downstream apply until dependencies are completed', async
     const syncBack = await inspectSyncBack(root, { runId: state.runId, branch: 'feature', taskId: 'DEP2' });
 
     assert.equal(syncBack.status, 'blocked');
-    assert.equal(syncBack.reasons.some((reason) => reason.includes('DEP2 depends on DEP1, but DEP1 status is pending')), true);
+    assert.equal(syncBack.reasons.some((reason) => reason.includes('DEP2 depends on DEP1, but DEP1 has not passed required verification')), true);
     await assert.rejects(
       () => applySyncBack(root, { runId: state.runId, branch: 'feature', taskId: 'DEP2', approved: true }),
       /DEP2 depends on DEP1/

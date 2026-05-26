@@ -57,7 +57,7 @@ export interface SingleTaskLoopResultLike {
 export function renderGoalVerifyResult(result: GoalVerifyResultLike): string {
   const lines = ['SDD verify task result', 'changed'];
   lines.push(`- acceptance coverage written to ${result.coverageArtifactPath}`);
-  lines.push(`- sync-back proposal written to ${result.syncBackProposalPath}`);
+  lines.push(`- compatibility diagnostic proposal=${result.syncBackProposalPath || 'none'}`);
   lines.push('decision');
   lines.push(`- status=${result.status}`);
   lines.push(`- standard_status=${result.standardStatus}`);
@@ -85,7 +85,8 @@ export function renderGoalVerifyResult(result: GoalVerifyResultLike): string {
   }
   lines.push('next');
   if (result.status === 'PASS') {
-    lines.push(`- sdd sync-back inspect ${result.runId} --task ${result.taskId}`);
+    lines.push(`- sdd test task ${result.taskId} --run ${result.runId}`);
+    lines.push('- then follow the test gate result toward ship readiness; use sync-back only for explicit diagnostic/recovery/replay.');
   } else {
     lines.push(`- update review/validator artifacts and rerun sdd test task ${result.taskId} --run ${result.runId}`);
   }
@@ -108,8 +109,8 @@ export function renderSingleTaskLoopResult(result: SingleTaskLoopResultLike): st
   lines.push(`- required_artifacts=${result.requiredArtifacts.join(',') || 'none'}`);
   lines.push(`- accepted_artifacts=${result.acceptedArtifacts.join(',') || 'none'}`);
   lines.push(`- sync_back_proposal=${result.syncBackProposalPath || 'none'}`);
-  lines.push(`- agent_execution_records=.sdd/runs/${result.runId}/agent-executions/`);
-  lines.push(`- team_session_records=.sdd/runs/${result.runId}/team-sessions/`);
+  lines.push('- agent_execution_records=runtime.sqlite:agent_executions');
+  lines.push('- team_session_records=runtime.sqlite:team_sessions');
   lines.push('gaps');
   if (result.gaps.length === 0) {
     lines.push('- none');
@@ -118,7 +119,12 @@ export function renderSingleTaskLoopResult(result: SingleTaskLoopResultLike): st
   }
   lines.push('next');
   if (result.status === 'completed') {
-    lines.push(`- sdd test task ${result.taskId} --run ${result.runId}`);
+    if (result.task && !requiresImmediateValidation(result.task) && result.task.validationBatch) {
+      lines.push(`- sdd status --branch <branch> to select the next safe do task or validation boundary`);
+      lines.push(`- after all tasks in validation_batch ${result.task.validationBatch} are implemented, run sdd test batch ${result.task.validationBatch}`);
+    } else {
+      lines.push(`- sdd test task ${result.taskId} --run ${result.runId}`);
+    }
   } else {
     const missingArtifacts = result.requiredArtifacts.filter((artifact) => !result.acceptedArtifacts.includes(artifact));
     if (missingArtifacts.length > 0) {
@@ -135,6 +141,10 @@ export function renderSingleTaskLoopResult(result: SingleTaskLoopResultLike): st
     lines.push(`- sdd do task ${result.taskId} --run ${result.runId}${rerunFlags ? ` ${rerunFlags}` : ''}`);
   }
   return lines.join('\n');
+}
+
+function requiresImmediateValidation(task: SddTask): boolean {
+  return task.requiresVerifyBeforeNext || task.validationTiming === 'task_end';
 }
 
 function agentForLoopArtifact(artifactPath: string): LoopAgent | null {

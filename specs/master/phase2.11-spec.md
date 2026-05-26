@@ -10,7 +10,7 @@ Phase 2.10 后，`sdd init` 已能完成 onboarding scaffold，但真实全链�
 
 ## Requirements
 
-- 提供 `sdd artifact template <artifacts/path.md> --task <task_id> --agent <agent> [--branch <branch>] [--status <status>]`。
+- 提供 `sdd artifact template <artifacts/path.md> --task <task_id> --agent <agent> [--branch <branch>] [--status <status>] [--run <run_id> --write]`，并要求写入物理 artifact 时通过 `--run ... --write` 进入 canonical evidence path。
 - Artifact template 必须输出合法 `sdd-result-v1` fenced block，并包含当前 artifact run-relative self path。
 - Validator template 必须复制 exact Acceptance text，供 goal-level verify deterministic matching。
 - `sdd artifact validate` 默认输出 human-readable report，`--json` 保持机器可读输出。

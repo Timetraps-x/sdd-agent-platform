@@ -8,6 +8,8 @@ import { initProject } from '../config/init-project.js';
 import { readRunEvents } from './events.js';
 import { createRun, listRuns, readRunState, writeRunState } from './run-state.js';
 import { validTaskMarkdown, writeBranchDocs } from '../test-support/fixtures.js';
+import { getRunDir } from '../runtime-paths.js';
+import { exists } from '../storage/json-io.js';
 
 test('createRun writes state and append-only events', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-runtime-'));
@@ -21,6 +23,7 @@ test('createRun writes state and append-only events', async () => {
     const events = await readRunEvents(root, state.runId);
     assert.equal(events.some((event) => event.event === 'run_started'), true);
     assert.equal(events.some((event) => event.event === 'lifecycle_decision_recorded'), true);
+    assert.equal(await exists(getRunDir(root, state.runId)), false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

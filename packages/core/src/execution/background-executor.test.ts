@@ -9,6 +9,7 @@ import { doctor } from '../doctor/doctor.js';
 import { writeArtifact } from '../run-state/artifacts.js';
 import { readRunState } from '../run-state/run-state.js';
 import { validResultArtifact, validTaskMarkdown, writeBranchDocs } from '../test-support/fixtures.js';
+import { writeVerifyContract } from '../verification/verify-contract.js';
 import { inspectBackgroundExecutor, runBackgroundExecutor } from './background-executor.js';
 
 test('background executor claims one delegation and persists background run state', async () => {
@@ -16,6 +17,7 @@ test('background executor claims one delegation and persists background run stat
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const result = await runBackgroundExecutor(root, { taskId: 'B1' });
     const state = await readRunState(root, result.runId);
@@ -39,6 +41,7 @@ test('background executor ingests supplied artifact and reaches terminal state',
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const claimed = await runBackgroundExecutor(root, { taskId: 'B1' });
     await writeArtifact(root, claimed.runId, 'implementer-B1.md', validResultArtifact('implementer', 'B1', 'PASS', 'artifacts/implementer-B1.md'));
@@ -68,6 +71,7 @@ test('claude code subagent worker spawns host process and ingests stdout artifac
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
     const hostScript = path.join(root, 'fake-claude-host.mjs');
     await writeFile(hostScript, [
       "const prompt = process.argv[2] ?? '';",
@@ -101,6 +105,7 @@ test('background executor blocks invalid artifact evidence instead of completing
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const claimed = await runBackgroundExecutor(root, { taskId: 'B1' });
     await writeArtifact(root, claimed.runId, 'implementer-B1.md', '# Missing contract\n');
@@ -125,6 +130,7 @@ test('background executor requires approval for database manual gate and accepts
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []).replace('risk: []', 'risk:\n  - database'));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const blocked = await runBackgroundExecutor(root, { taskId: 'B1' });
     assert.equal(blocked.status, 'blocked');
@@ -153,6 +159,7 @@ test('background executor blocks manual handoff worker adapters', async () => {
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
 
     const result = await runBackgroundExecutor(root, { taskId: 'B1', workerAdapterId: 'manual-handoff-worker' });
 

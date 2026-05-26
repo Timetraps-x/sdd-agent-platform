@@ -40,6 +40,16 @@ interface BuiltInHostAdapterContract {
   responsibilities: string[];
   forbiddenAuthority: string[];
   projections: string[];
+  workflowProjectionPolicy: string;
+  workflowProjections: Array<{
+    host: 'claude_code' | 'codex' | 'opencode';
+    support: 'active' | 'future' | 'unsupported';
+    commandSurface: string[];
+    skillSurface: string[];
+    permissionSurface: string[];
+    evidenceReturn: string[];
+    unsupportedReason: string | null;
+  }>;
 }
 
 interface BuiltInEvidenceIngestionContract {
@@ -83,7 +93,37 @@ export const BUILT_IN_HOST_ADAPTER_CONTRACT: BuiltInHostAdapterContract = {
   host: 'Claude Code / future host adapter',
   responsibilities: ['project SDD router decisions to host subagents, skills, MCPs and shell tools', 'return host session/task id, status, output, artifacts and tool summary', 'record host output as provenance'],
   forbiddenAuthority: ['task lifecycle truth', 'completion state', 'risk gate authority', 'sync-back authority', 'required artifact policy'],
-  projections: ['short profile prompt projection', 'tool permission summary', 'model policy category', 'required evidence targets']
+  projections: ['short profile prompt projection', 'tool permission summary', 'model policy category', 'required evidence targets', 'host-neutral workflow intent projection'],
+  workflowProjectionPolicy: 'Core emits host-neutral canonical CLI commands and workflow intent; host adapters may expose slash commands, skills, commands, settings, or permissions as projection metadata only.',
+  workflowProjections: [
+    {
+      host: 'claude_code',
+      support: 'active',
+      commandSurface: ['slash commands', 'skills', 'settings/hooks/statusline'],
+      skillSurface: ['Agent Skills SKILL.md', 'allowed-tools', 'context and hook metadata'],
+      permissionSurface: ['permission modes', 'tool permission prompts', 'settings scopes'],
+      evidenceReturn: ['host session id', 'tool summary', 'artifact references', 'command output'],
+      unsupportedReason: null
+    },
+    {
+      host: 'codex',
+      support: 'future',
+      commandSurface: ['config.toml profiles', 'AGENTS.md', 'built-in slash surfaces'],
+      skillSurface: ['AGENTS.md instruction surface only until custom command/skill semantics are verified'],
+      permissionSurface: ['approval_policy', 'sandbox_mode'],
+      evidenceReturn: ['telemetry/tool-decision events where available', 'CLI output'],
+      unsupportedReason: 'Custom workflow command/skill projection is not marked active without stronger Codex documentation evidence.'
+    },
+    {
+      host: 'opencode',
+      support: 'active',
+      commandSurface: ['opencode.json/jsonc', '.opencode/commands', 'slash commands'],
+      skillSurface: ['.opencode/agents', '.opencode/skills', 'global/project skill directories'],
+      permissionSurface: ['allow/ask/deny permissions'],
+      evidenceReturn: ['json output', 'session export', 'tool output', 'artifact references'],
+      unsupportedReason: null
+    }
+  ]
 };
 
 export const BUILT_IN_EVIDENCE_INGESTION_CONTRACT: BuiltInEvidenceIngestionContract = {

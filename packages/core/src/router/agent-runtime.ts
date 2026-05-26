@@ -15,6 +15,7 @@ import type { ArtifactResultIngestionStatus } from '../artifacts/ingestion.js';
 import type { SddResultStatus } from '../artifacts/sdd-result.js';
 import type { RouteCacheMetadata, RuntimeProfileSpan, TeamModeActivation } from './route-cache.js';
 import type { ApprovalPolicy, LifecycleRiskProfile, LifecycleWorkflowGate } from '../risk.js';
+import type { AgentCapabilityAuthority, AgentCapabilityDomain, AgentCapabilityMaterialPack, MaterialPackLoadPolicy } from '../registries/agent-capability-catalog.js';
 
 export type BuiltInAgentProfileId = 'planner' | 'architect' | 'implementer' | 'reviewer' | 'validator' | 'researcher' | 'orchestrator' | 'security' | 'domain_expert';
 export type AgentProfileId = BuiltInAgentProfileId | string;
@@ -22,7 +23,9 @@ export type CapabilityReuseDecision = 'reuse_direct' | 'adapt_via_host_adapter' 
 export type SkillCapabilityKind = 'skill' | 'mcp' | 'cli_tool' | 'host_tool' | 'project_agent' | 'external_pattern';
 export type SkillCapabilitySource = 'project' | 'user_global' | 'claude_code' | 'mcp' | 'open_source' | 'host';
 export type SkillCapabilityEvidenceType = 'none' | 'command_output' | 'test_result' | 'browser_snapshot' | 'artifact' | 'external_source' | 'execution_record';
-export type CapabilitySourceKind = 'native_host' | 'mcp_tool' | 'open_source_material' | 'mechanism_reference' | 'future_adapter' | 'project_material';
+export type CapabilitySourceKind = 'native_host' | 'mcp_tool' | 'cli_tool' | 'user_global_material' | 'open_source_material' | 'mechanism_reference' | 'future_adapter' | 'project_material';
+export type CapabilitySourceQuarantineStatus = 'not_required' | 'required' | 'quarantined' | 'denied';
+export type CapabilitySourceAllowedEvidenceType = 'none' | 'candidate_evidence' | 'command_output' | 'browser_snapshot' | 'design_context' | 'execution_record' | 'external_reference';
 export type ExternalPackImportStatus = 'approved' | 'quarantined' | 'denied';
 export type ExternalPackCheckStatus = 'pass' | 'warn' | 'fail' | 'not_run';
 export type ToolPermissionPolicy = 'allow' | 'ask' | 'deny';
@@ -33,6 +36,8 @@ export type TeamModeCostClass = 'none' | 'low' | 'medium' | 'high';
 export type TeamModeCostRoute = 'not_applicable' | 'downgraded' | 'no_downgrade' | 'blocked';
 export type AgentExecutionRecordStatus = 'claimed' | 'completed' | 'failed' | 'blocked' | 'skipped';
 export type TeamSessionRecordStatus = 'created' | 'completed' | 'blocked' | 'disabled';
+export type WorkflowHostAdapterId = 'claude_code' | 'codex' | 'opencode';
+export type WorkflowHostAdapterSupport = 'active' | 'future' | 'unsupported';
 
 export interface AgentProfileContract {
   version: typeof AGENT_SKILL_TEAM_RUNTIME_CONTRACT_VERSION;
@@ -70,6 +75,12 @@ export interface CapabilitySourceCatalogEntry {
   sourceRef: string;
   reuseDecision: CapabilityReuseDecision;
   quarantineRequired: boolean;
+  quarantineStatus: CapabilitySourceQuarantineStatus;
+  permissionModel: string[];
+  provenanceRequirements: string[];
+  hostCompatibility: string[];
+  allowedEvidenceTypes: CapabilitySourceAllowedEvidenceType[];
+  forbiddenAuthority: string[];
   allowedUse: string;
   attribution: string;
   rationale: string;
@@ -157,6 +168,16 @@ export interface ToolPermissionSpec {
   hostPermissionProjection: string;
 }
 
+export interface HostWorkflowProjectionContract {
+  host: WorkflowHostAdapterId;
+  support: WorkflowHostAdapterSupport;
+  commandSurface: string[];
+  skillSurface: string[];
+  permissionSurface: string[];
+  evidenceReturn: string[];
+  unsupportedReason: string | null;
+}
+
 export interface HostAdapterContract {
   version: typeof HOST_ADAPTER_CONTRACT_VERSION;
   id: string;
@@ -164,6 +185,8 @@ export interface HostAdapterContract {
   responsibilities: string[];
   forbiddenAuthority: string[];
   projections: string[];
+  workflowProjectionPolicy: string;
+  workflowProjections: HostWorkflowProjectionContract[];
 }
 
 export interface DelegationWavePolicy {
@@ -263,6 +286,47 @@ export interface AgentRouterRejectedProfile {
   reason: string;
 }
 
+export interface AgentCapabilitySelectedDomain {
+  domain: AgentCapabilityDomain;
+  capabilityId: string;
+  authority: AgentCapabilityAuthority;
+  reason: string;
+}
+
+export interface AgentCapabilitySelectedMaterialPack {
+  id: string;
+  domains: AgentCapabilityDomain[];
+  loadPolicy: MaterialPackLoadPolicy;
+  contextBudget: AgentCapabilityMaterialPack['contextBudget'];
+  sourceKind: AgentCapabilityMaterialPack['sourceKind'];
+  expectedOutputs: string[];
+  reason: string;
+}
+
+export interface AgentCapabilityRejectedSource {
+  sourceId: string;
+  quarantineStatus: CapabilitySourceQuarantineStatus;
+  reuseDecision: CapabilityReuseDecision;
+  allowedEvidenceTypes: CapabilitySourceAllowedEvidenceType[];
+  reason: string;
+}
+
+export interface AgentCapabilityConsideredSource extends AgentCapabilityRejectedSource {
+  kind: CapabilitySourceKind;
+  consideredUse: string;
+}
+
+
+export interface AgentCapabilityRouteDecision {
+  authority: 'advisory_only';
+  selectedDomains: AgentCapabilitySelectedDomain[];
+  selectedPacks: AgentCapabilitySelectedMaterialPack[];
+  rejectedExternalSources: AgentCapabilityRejectedSource[];
+  consideredExternalSources: AgentCapabilityConsideredSource[];
+  evidenceRequirements: string[];
+  permissionCeiling: LifecycleAutonomyCeiling;
+}
+
 export interface AgentRouterDecision {
   version: typeof AGENT_ROUTER_CONTRACT_VERSION;
   taskId: string;
@@ -286,6 +350,7 @@ export interface AgentRouterDecision {
   requiredArtifacts: string[];
   blockedReason: string | null;
   nextAction: string;
+  capabilityDecision: AgentCapabilityRouteDecision;
   registrySources?: RuntimeRegistryEntrySource[];
   resolvedAliases?: AgentRuntimeAliasResolution[];
   routingRuleHits?: string[];

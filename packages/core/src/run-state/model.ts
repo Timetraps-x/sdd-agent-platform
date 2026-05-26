@@ -25,8 +25,13 @@ export interface RunDocumentSnapshot {
   specHash: string | null;
   planHash: string | null;
   tasksHash: string | null;
+  specContractHash: string | null;
+  planContractHash: string | null;
+  tasksContractHash: string | null;
   planBasedOnSpecHash: string | null;
   tasksBasedOnPlanHash: string | null;
+  planBasedOnSpecContractHash: string | null;
+  tasksBasedOnPlanContractHash: string | null;
 }
 
 export interface RunStateContractValidationIssue {
@@ -117,6 +122,28 @@ export interface RunStateWorktreeLifecycleRecord {
   dirty: boolean;
 }
 
+export type RunTaskImplementationStatus = 'not_started' | 'running' | 'implemented' | 'blocked' | 'failed';
+
+export type RunTaskVerificationStatus = 'not_run' | 'pending_batch' | 'ready_for_validation' | 'running' | 'pass' | 'pass_with_gaps' | 'blocked' | 'failed';
+
+export interface RunStateTaskRuntime {
+  status: string;
+  implementationStatus?: RunTaskImplementationStatus;
+  verificationStatus?: RunTaskVerificationStatus;
+  validationBatch?: string | null;
+  validationTiming?: 'task_end' | 'batch_end' | 'wave_end';
+  requiresVerifyBeforeNext?: boolean;
+  gaps?: unknown[];
+  artifacts?: string[];
+  testStatus?: string;
+  validationStatus?: string;
+  verifyStatus?: string;
+  workflowGateStatus?: string;
+  workflowGateDecisionId?: string;
+  evidence?: string[];
+  acceptanceCoverage?: unknown[];
+}
+
 export interface RunState {
   contract: typeof RUN_STATE_CONTRACT;
   runtimeVersion: typeof RUNTIME_VERSION;
@@ -136,7 +163,7 @@ export interface RunState {
   eventLogPath: string;
   artifactRoot: string;
   lifecycleDecision: RunStateLifecycleDecisionRecord | null;
-  tasks: Record<string, unknown>;
+  tasks: Record<string, RunStateTaskRuntime>;
   agents: Record<string, unknown>;
   delegations: Record<string, RunStateDelegationRecord>;
   artifacts: ArtifactIndexEntry[];

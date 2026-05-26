@@ -21,7 +21,7 @@ Lifecycle decision 是平台入口第一层，用于判断当前需求需要多�
 |---|---|---|---|
 | `direct` | intent -> implement -> minimal validation | intent、acceptance、validation 清晰；impact 小且高置信；无 hard gate；变更可逆 | 不处理未知影响面、低置信、高风险、不可逆或需要 agent handoff 的任务 |
 | `compact` | intent/mini-spec -> task boundary -> implement -> validation | 边界清楚但需要轻量 task boundary、局部验证或少量 scaffold；风险中低；影响面可局部估计 | 不能绕过 contract/API/database/security/state-machine 等 hard gate |
-| `full` | spec -> plan -> tasks -> do -> verify -> sync-back | 多组件、多 task、contract/runtime/schema/artifact/workflow 变更，或验证需要多步骤证据 | 不能处理外部未知、架构选型未定或研究问题 |
+| `full` | spec -> plan -> tasks -> do -> test -> decision card if needed -> ship | 多组件、多 task、contract/runtime/schema/artifact/workflow 变更，或验证需要多步骤证据 | 不能处理外部未知、架构选型未定或研究问题；sync-back 不是正常完成路径 |
 | `research` | research -> options -> decision -> architecture artifact -> implementation spec | 架构设计、外部方案、重大不确定性、策略冲突、无法估计影响面 | 不能直接进入实现，除非研究给出可执行 handoff |
 
 ## 3. Decision inputs

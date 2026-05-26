@@ -11,7 +11,7 @@ AI 操作者的目标不是替用户跑最大生命周期，而是根据当前�
 3. 修改必须落在 task Boundary 和 affected_files 内。
 4. Evidence 不足时不能硬标 PASS。
 5. 不自动 commit、push、创建 PR、改外部系统或执行 destructive 操作。
-6. `sync-back apply` 必须先经过 `sync-back inspect`，并遵守 `apply_policy`。
+6. `sync-back inspect|apply` 只用于显式诊断、恢复、replay、兼容写回；普通 `/sdd:test` PASS 后不要机械插入 sync-back。
 7. 当前 Git branch 与目标 SDD partition 不一致时，显式使用 `--branch <branch>`。
 8. 既有未提交改动不是 SDD workflow 的阻塞条件；不要用 clean/reset 作为捷径。
 
@@ -37,39 +37,39 @@ sdd status --branch <branch>
 常规周期：
 
 ```text
-用户意图 -> sdd status -> recommended next command -> 必要时补 spec/plan/tasks -> 选择一个 task -> 实现/证据 -> do/test -> sync-back inspect -> 按 apply_policy 写回或等待确认
+用户意图 -> sdd status -> recommended next command -> 必要时补 spec/plan/tasks(+verify) -> 选择一个 task -> 实现/证据 -> do/test -> decision card if needed -> ship dry-run
 ```
 
 大任务生命周期是治理模型，不是每次都要完整跑：
 
 ```text
-spec -> plan -> tasks(multiple waves) -> graph inspect -> wave inspect -> task-by-task do/test -> sync-back
+spec -> plan -> tasks(+verify, waves, gates) -> graph inspect -> wave inspect -> task-by-task do/test -> decision/ship
 ```
 
 小任务应该走 direct/compact 的最短安全路径。
 
-## 4. `/sdd` 行为
+## 4. `/sdd` 根入口行为
 
-`/sdd` 是总入口。
+`/sdd` 是总入口；当前 Claude Code 正常投影 `spec`、`plan`、`tasks`、`do`、`test`、`ship`、`doctor`。`sync-back` 保留为诊断/恢复/replay/兼容入口；`verifies`、`verify`、`init`、`update`、`run-task`、`verify-task` 是 CLI / instruction action，不是当前默认 slash 用户入口。
 
 应做：
 
 1. 运行 `sdd status`。
 2. 默认只向用户报告 workflow status、blocker/current task 和 recommended next command；只有用户要求细节时再展开 documents、task counts、latest run 或 gaps。
 3. 如果指向 task，运行 `sdd tasks inspect <task_id>`，并只摘录 Boundary、Acceptance、validation 和 blocking gaps。
-4. 如果指向 test、verify 或 sync-back，使用 status/recommended command 里的 branch/task。
-5. 如果指向 sync-back，运行 `sdd sync-back inspect --task <task_id>`，必要时加 `--branch <branch>` 或 run id，并报告 `apply_policy`。
+4. 如果指向 test，先确认 `verify.md` 当前有效；缺失或 stale 时回到 `/sdd:tasks` 或显式 recovery。
+5. 如果 status 暴露 legacy sync-back 或 projection drift，只把 `sdd sync-back inspect|apply` 当诊断/恢复/replay 命令。
 
 不应做：
 
 - 不跳过 status。
-- 不静默 apply complex sync-back。
+- 不静默 apply sync-back，也不把 sync-back 放入普通 happy path。
 - 不自动创建 parallel spec/plan/tasks。
-- 不把历史 run PASS 当作当前 task 已完成，除非 sync-back 已 applied 且当前 docs 未漂移。
+- 不把历史 run PASS 当作当前 task 已完成；当前门禁以 runtime policy、test evidence、decision card 和 ship readiness 为准。
 
-## 5. `/sdd:spec`、`/sdd:plan`、`/sdd:tasks`
+## 5. spec、plan、tasks 阶段
 
-### `/sdd:spec`
+### spec
 
 用于创建或细化轻量需求契约。聚焦：
 
@@ -85,7 +85,7 @@ spec -> plan -> tasks(multiple waves) -> graph inspect -> wave inspect -> task-b
 
 不要直接实现代码，也不要在 `spec.md` 里写技术方案。
 
-### `/sdd:plan`
+### plan
 
 用于从 spec 推导交付级技术方案文档。聚焦：
 
@@ -101,7 +101,7 @@ spec -> plan -> tasks(multiple waves) -> graph inspect -> wave inspect -> task-b
 
 不要绕过未解决的 spec gap；高风险场景不要只写 approach 摘要。
 
-### `/sdd:tasks`
+### tasks
 
 用于从 approved spec/plan 创建执行证据契约。
 
@@ -121,7 +121,7 @@ sdd tasks format
 
 不要把 `tasks.md` 写成普通 TODO 或项目管理 backlog。
 
-## 6. `/sdd:do`
+## 6. do
 
 用于执行一个已经明确、无 blocking gaps 的 task。
 
@@ -163,19 +163,24 @@ sdd do task <task_id> --branch <branch> --run <run_id> \
 - evidence 不足时标 PASS。
 - 直接运行 background executor 替代用户主路径，除非用户明确要求。
 
-## 7. `/sdd:test` 与低层 `sdd verify task`
+## 7. `sdd test task|batch|wave` 与低层 `sdd verify task`
 
-`/sdd:test` 是主运行时门禁：执行验证命令、评估 acceptance evidence coverage，并给出一个统一 PASS / FAIL / BLOCKED 判断。低层 `sdd verify task` 只保留给兼容诊断、旧 run replay 或 CI，不再投影成 slash 用户入口。
+`sdd test task|batch|wave` 是主运行时门禁：按 frozen `tasks.md + verify.md` 边界执行验证命令、评估 acceptance evidence coverage，并给出统一 PASS / FAIL / BLOCKED 判断。低层 `sdd verify task` 只保留给兼容诊断、旧 run replay 或 CI，不再投影成 slash 用户入口。
 
 推荐流程：
 
 ```bash
 sdd status --branch <branch>
 sdd instructions test --json
-sdd verifies inspect --branch <branch>
 sdd test task <task_id> --branch <branch>
-sdd sync-back inspect <run_id> --branch <branch> --task <task_id>
+sdd test batch <batch_id> --branch <branch>
+sdd test wave --branch <branch> --wave <n>
+sdd ship --branch <branch> --dry-run
 ```
+
+`sdd test task` 适合 strict/task_end 任务，或带 `--run`、`--command`、`--command-json`、`--command-file`、passthrough argv 的 narrowed override。batch_end / wave_end 任务应按 `verify.md` 中的 verification batch 或 wave 合并验证；默认 `sdd test task <batchable_task>` 会路由到该任务所属 batch。test runtime 生成的逻辑 refs 使用 `artifacts/test-validation-<task_id>.md`、`artifacts/test-index-<task_id>.json` 和 `artifacts/test-<task_id>-<n>.log`；物理 payload 文件可带 runId/hash 后缀。
+
+`sdd test task|batch|wave` 会检查并消费当前 `verify.md`；缺失或 stale 时回到 `/sdd:tasks`，不要在 test 阶段静默生成 verify.md。PASS 后进入 decision card 或 ship readiness，不要机械执行 sync-back。
 
 validator artifact 必须包含 task Acceptance 原文。推荐始终用模板生成：
 
@@ -185,35 +190,20 @@ sdd artifact template artifacts/validation-<task_id>.md --task <task_id> --agent
 
 不要把 Acceptance 改写成同义句，否则 deterministic verify 可能 block。
 
-## 8. sync-back apply 策略
+## 8. 低层 sync-back 诊断 / replay
 
-`sync-back apply` 会修改 `specs/<branch>/tasks.md`，必须先 inspect：
+`sync-back inspect|apply` 是诊断、恢复、旧 run replay 或兼容写回命令，不属于普通 `/sdd:test` PASS 后的 happy path。只有 status/doctor 明确暴露 legacy sync-back、projection drift，或用户显式要求 replay/repair 时才使用。
+
+诊断前必须先 inspect：
 
 ```bash
 sdd sync-back inspect <run_id> --branch <branch> --task <task_id>
 ```
 
-如果输出：
-
-```text
-apply_policy=direct approval_required=false
-```
-
-说明是简单/direct-safe 任务，可以执行：
+如果确实需要兼容写回，再按输出中的 `apply_policy` 决定是否需要用户确认：
 
 ```bash
 sdd sync-back apply <run_id> --branch <branch> --task <task_id>
-```
-
-如果输出：
-
-```text
-apply_policy=confirm approval_required=true
-```
-
-说明是复杂或高风险任务。必须先向用户确认，再执行：
-
-```bash
 sdd sync-back apply <run_id> --branch <branch> --task <task_id> --approved
 ```
 

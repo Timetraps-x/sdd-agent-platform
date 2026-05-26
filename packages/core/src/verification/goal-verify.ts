@@ -9,7 +9,7 @@ import {
 import { artifactKind, readArtifact, writeArtifact } from '../run-state/artifacts.js';
 import { appendEvent } from '../run-state/events.js';
 import { appendArtifactHashLedgerEntry, appendDeclaredCommandLedgerEntries, appendInvocationLedgerEntry, listInvocationLedgerEntries } from '../run-state/invocation-ledger.js';
-import type { InvocationLedgerEntry, InvocationLedgerKind, RunState } from '../run-state/model.js';
+import type { InvocationLedgerEntry, InvocationLedgerKind, RunState, RunStateTaskRuntime } from '../run-state/model.js';
 import { readRunState, writeRunState } from '../run-state/run-state.js';
 import { toArtifactRootRelativePath } from '../runtime-paths.js';
 import { hasRuntimeEvidenceScopeViolation, readRuntimeEvidenceClaims } from '../context/evidence-summary.js';
@@ -20,6 +20,7 @@ import { taskGap } from '../sdd-docs/task-inspection.js';
 import { inspectSddTask } from '../sdd-docs/task-inspection.js';
 import type { SddTask, SddTaskGap } from '../sdd-docs/task-parser.js';
 import { resolveTaskRun } from '../sync-back/inspect.js';
+import { recordRuntimeSyncBackDecision, runtimeScopedId } from '../storage/runtime-store.js';
 
 export type GoalVerifyStatus = 'PASS' | 'PASS_WITH_GAPS' | 'FAIL' | 'BLOCKED';
 export type HarnessVerifyStatus = 'PASS' | 'GAPS' | 'BLOCKED' | 'HUMAN_NEEDED';
@@ -204,12 +205,27 @@ export async function runGoalVerify(projectRoot: string, options: GoalVerifyOpti
   await persistVerifyState(projectRoot, runId, {
     status,
     taskId: options.taskId,
-    taskState: { status: status === 'PASS' ? 'verified' : 'blocked', verifyStatus: status, gaps, artifacts: allArtifacts, acceptanceCoverage },
+    taskState: buildGoalVerifyTaskState(inspected.task, status, gaps, allArtifacts, acceptanceCoverage),
     commands: plannedCommands,
     evidence: allArtifacts,
     syncBackProposalPath: proposal.runRelativePath,
     syncBackProposalDigest: proposal.digest,
     artifacts: allArtifacts.map((artifactPath) => ({ path: artifactPath, kind: artifactKind(artifactPath), task: options.taskId, agent: agentFromArtifactPath(artifactPath) }))
+  });
+  const decisionTime = new Date().toISOString();
+  await recordRuntimeSyncBackDecision(projectRoot, {
+    decisionId: runtimeScopedId(runId, options.taskId, 'sync-back'),
+    runId,
+    branch,
+    taskId: options.taskId,
+    status: 'proposed',
+    proposalPath: proposal.runRelativePath,
+    proposalDigest: proposal.digest,
+    proposalPayloadId: proposal.payloadId,
+    reasons: gaps.map((gap) => `${gap.severity} ${gap.type} ${gap.field}: ${gap.message}`),
+    createdAt: decisionTime,
+    updatedAt: decisionTime,
+    payload: { sourceVerifyStatus: status, standardStatus, artifacts: allArtifacts }
   });
   await appendEvent(projectRoot, runId, {
     event: status === 'PASS' ? 'validation_passed' : 'validation_failed',
@@ -243,10 +259,26 @@ export async function runGoalVerify(projectRoot: string, options: GoalVerifyOpti
   };
 }
 
+function buildGoalVerifyTaskState(task: SddTask | null, status: GoalVerifyStatus, gaps: SddTaskGap[], artifacts: string[], acceptanceCoverage: unknown[]): RunStateTaskRuntime {
+  const verificationStatus = status === 'PASS' ? 'pass' : status === 'PASS_WITH_GAPS' ? 'pass_with_gaps' : status === 'FAIL' ? 'failed' : 'blocked';
+  return {
+    status: status === 'PASS' ? 'implemented_verified' : verificationStatus === 'pass_with_gaps' ? 'validation_blocked' : verificationStatus === 'failed' ? 'validation_failed' : 'validation_blocked',
+    implementationStatus: 'implemented',
+    verificationStatus,
+    validationBatch: task?.validationBatch ?? null,
+    validationTiming: task?.validationTiming ?? 'task_end',
+    requiresVerifyBeforeNext: task?.requiresVerifyBeforeNext ?? true,
+    verifyStatus: status,
+    gaps,
+    artifacts,
+    acceptanceCoverage
+  };
+}
+
 async function persistVerifyState(projectRoot: string, runId: string, input: {
   status: GoalVerifyStatus;
   taskId: string;
-  taskState: unknown;
+  taskState: RunStateTaskRuntime;
   commands: string[];
   evidence: string[];
   syncBackProposalPath: string;
@@ -284,10 +316,11 @@ async function persistVerifyState(projectRoot: string, runId: string, input: {
   });
 }
 
-async function writeSyncBackProposal(projectRoot: string, runId: string, taskId: string, status: string, artifacts: string[], gaps: SddTaskGap[], summary: string): Promise<{ absolutePath: string; runRelativePath: string; digest: string }> {
+async function writeSyncBackProposal(projectRoot: string, runId: string, taskId: string, status: string, artifacts: string[], gaps: SddTaskGap[], summary: string): Promise<{ absolutePath: string; runRelativePath: string; digest: string; payloadId: string }> {
   const content = `# Sync-back Proposal\n\n## ${taskId}\n\n- status: ${status}\n- summary: ${summary}\n- artifacts:\n${artifacts.length > 0 ? artifacts.map((artifact) => `  - ${artifact}`).join('\n') : '  - none'}\n- gaps:\n${gaps.length > 0 ? gaps.map((gap) => `  - [${gap.severity}] ${gap.type} ${gap.field}: ${gap.message}`).join('\n') : '  - none'}\n\n## Boundaries\n\n- Proposal only; tasks.md/spec.md/plan.md were not modified by runtime.\n- Runtime modeled agent/verify steps through supplied artifacts and contract validation; no external agent API was invoked.\n`;
+  const digest = hashDocumentContent(content);
   const written = await writeArtifact(projectRoot, runId, 'sync-back-proposal.md', content);
-  return { ...written, digest: hashDocumentContent(content) };
+  return { ...written, digest, payloadId: runtimeScopedId(runId, written.runRelativePath, digest) };
 }
 
 function renderAcceptanceCoverageArtifact(taskId: string, status: GoalVerifyStatus, task: SddTask | null, reviewArtifact: string | null, validationArtifact: string | null, coverage: AcceptanceCoverageItem[], gaps: SddTaskGap[], executedCommands: string[]): string {

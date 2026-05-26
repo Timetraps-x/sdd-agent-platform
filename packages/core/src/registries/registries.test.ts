@@ -7,7 +7,7 @@ import path from 'node:path';
 import { initProject } from '../config/init-project.js';
 import { doctor } from '../doctor/doctor.js';
 import { inspectAgentRegistryEntry, listAgentRegistry } from './agent-registry.js';
-import { inspectAgentCapabilityCatalog, validateAgentCapabilityCatalog } from './agent-capability-catalog.js';
+import { inspectAgentCapabilityCatalog, REQUIRED_PROFESSIONAL_CAPABILITY_DOMAINS, validateAgentCapabilityCatalog } from './agent-capability-catalog.js';
 import { decideCommandTeamRuntime, inspectCommandTeamRuntime, validateCommandTeamRuntime } from './command-team-runtime.js';
 import { buildContextBuildPackage } from '../context/build-package.js';
 import {
@@ -174,12 +174,37 @@ test('Phase 7.6 agent capability catalog routes domains and material packs witho
 
     assert.equal(catalog.version, 'phase-7.6-agent-capability-catalog-v1');
     assert.equal(validation.valid, true);
-    assert.equal(catalog.capabilities.length, 8);
+    assert.equal(catalog.capabilities.length, 19);
+    assert.equal(catalog.materialPacks.length, 16);
+    assert.equal(catalog.capabilities.filter((capability) => capability.domainGroup === 'professional').length, REQUIRED_PROFESSIONAL_CAPABILITY_DOMAINS.length);
     assert.equal(catalog.materialPacks.every((pack) => pack.contextBudget !== 'medium'), true);
+    assert.equal(catalog.materialPacks.every((pack) => pack.expectedOutputs.length > 0 && pack.forbiddenUses.length > 0), true);
     assert.equal(specMapping?.requiredDomains.includes('norm_discovery'), true);
     assert.equal(specMapping?.requiredDomains.includes('uncertainty_resolution'), true);
     assert.equal(verifiesMapping?.requiredDomains.includes('verification_design'), true);
     assert.equal(contextCapability?.routing.materialPackIds.includes('performance-risk'), true);
+    const backendCapability = catalog.capabilities.find((capability) => capability.domain === 'backend-engineering');
+    const frontendCapability = catalog.capabilities.find((capability) => capability.domain === 'frontend-engineering');
+    const databaseCapability = catalog.capabilities.find((capability) => capability.domain === 'db-data-engineering');
+    const evidenceCapability = catalog.capabilities.find((capability) => capability.id === 'cap.evidence-collection');
+
+    for (const domain of REQUIRED_PROFESSIONAL_CAPABILITY_DOMAINS) {
+      const capability = catalog.capabilities.find((entry) => entry.domain === domain);
+      const pack = catalog.materialPacks.find((entry) => entry.sourceKind === 'sdd_native_baseline' && entry.domains.includes(domain));
+      assert.equal(capability?.domainGroup, 'professional');
+      assert.equal(capability?.authority, 'advisory_only');
+      assert.equal(capability?.routing.materialPackIds.includes(pack?.id ?? ''), true);
+      assert.equal(pack?.sourceId, 'sdd_professional_baseline');
+      assert.equal(pack?.loadPolicy, 'route_when_triggered');
+      assert.equal(pack?.forbiddenUses.includes('host-specific skill projection'), true);
+    }
+    assert.equal(catalog.capabilities.every((capability) => capability.materialPolicy.length > 0 && capability.evidenceExpectation.length > 0), true);
+    assert.equal(catalog.capabilities.every((capability) => capability.routing.projectStackTags.length > 0), true);
+    assert.equal(backendCapability?.routing.projectStackTags.includes('api'), true);
+    assert.equal(frontendCapability?.routing.projectStackTags.includes('tsx'), true);
+    assert.equal(databaseCapability?.routing.projectStackTags.includes('sql'), true);
+    assert.equal(evidenceCapability?.materialPolicy, 'runtime_evidence_required');
+    assert.equal(evidenceCapability?.evidenceExpectation, 'accepted_runtime_evidence');
     assert.equal(catalog.commandMappings.some((mapping) => mapping.materialPolicy === 'never_inline'), false);
   } finally {
     await rm(root, { recursive: true, force: true });

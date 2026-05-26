@@ -39,7 +39,7 @@ export async function resolveSddContext(projectRoot: string, options: { branch?:
     return resolvedContext(projectRoot, projectConfigBranch, 'project_config', currentGitBranch);
   }
 
-  throw new Error('Cannot resolve SDD branch. Run from a Git branch, pass --branch <branch>, or set sdd.default_branch in .sdd/project.yml. /sdd:spec is the workflow partition entry.');
+  throw new Error('Cannot resolve SDD branch. Run from a Git branch, pass --branch <branch>, or set sdd.default_branch in .sdd/project.yml. The spec stage is the workflow partition entry.');
 }
 
 export async function resolveRunStateContext(projectRoot: string, state: RunState): Promise<ContextResolverContract> {

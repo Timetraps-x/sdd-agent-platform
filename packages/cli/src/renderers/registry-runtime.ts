@@ -164,7 +164,7 @@ export function renderCapabilitySourceList(sources: CapabilitySourceCatalogEntry
   lines.push(`registry_origins=${renderRegistryOriginCounts(registrySources)}`);
   for (const source of sources) {
     const registrySource = registrySources?.find((candidate) => candidate.kind === 'capability_source' && candidate.id === source.id);
-    lines.push(`- ${source.id} kind=${source.kind} reuse=${source.reuseDecision} quarantine=${source.quarantineRequired} origin=${registrySource?.origin ?? 'unknown'}`);
+    lines.push(`- ${source.id} kind=${source.kind} reuse=${source.reuseDecision} quarantine=${source.quarantineStatus} evidence=${source.allowedEvidenceTypes.join(',') || 'none'} origin=${registrySource?.origin ?? 'unknown'}`);
   }
   return lines.join('\n');
 }
@@ -173,8 +173,13 @@ export function renderCapabilitySourceInspect(source: CapabilitySourceCatalogEnt
   const lines = [`Capability source ${source.id}`];
   lines.push(`version=${source.version}`);
   lines.push(`name=${source.name}`);
-  lines.push(`kind=${source.kind} reuse=${source.reuseDecision} quarantine=${source.quarantineRequired}`);
+  lines.push(`kind=${source.kind} reuse=${source.reuseDecision} quarantine=${source.quarantineStatus} quarantine_required=${source.quarantineRequired}`);
   lines.push(`source_ref=${source.sourceRef}`);
+  lines.push(`host_compatibility=${source.hostCompatibility.join(',') || 'none'}`);
+  lines.push(`allowed_evidence=${source.allowedEvidenceTypes.join(',') || 'none'}`);
+  lines.push(`permission_model=${source.permissionModel.join('; ') || 'none'}`);
+  lines.push(`provenance=${source.provenanceRequirements.join('; ') || 'none'}`);
+  lines.push(`forbidden_authority=${source.forbiddenAuthority.join('; ') || 'none'}`);
   lines.push(`allowed_use=${source.allowedUse}`);
   lines.push(`attribution=${source.attribution}`);
   lines.push(`rationale=${source.rationale}`);

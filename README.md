@@ -1,6 +1,6 @@
 # SDD Agent Platform
 
-SDD Agent Platform 是一个本地优先的规格驱动开发（SDD）与 Claude Code subagent workflow 平台。它把需求、计划、任务边界、运行状态、agent 证据、验证结果和 sync-back 写回串成一条可审计的本地证据链。
+SDD Agent Platform 是一个本地优先的规格驱动开发（SDD）与 Claude Code subagent workflow 平台。它把需求、计划、任务边界、运行状态、agent 证据、验证结果和出货前门禁串成一条可审计的本地证据链。
 
 它不是 Spec Kit、GSD、OpenSpec、BMAD 或 Oh My OpenCode 的封装，而是吸收这些工具的共同机制后，为 Claude Code 工作流设计的一套 CLI/core harness。
 
@@ -28,7 +28,7 @@ Sufficient SDD, not maximum SDD.
 | 任务边界 | 容易随实现扩大 | `sdd tasks inspect` 固定 Boundary / Acceptance / affected files |
 | agent 参与 | 证据混在主会话 | implementer / reviewer / validator 输出 run-relative artifacts |
 | 验收 | 自然语言总结 | `.sdd/runtime.sqlite` + branch evidence artifacts + acceptance coverage |
-| 写回 | 人工记得改状态 | `sync-back inspect/apply` 显式回流到 `tasks.md` |
+| 写回 | 人工记得改状态 | 普通路径走 test/decision/ship；`sync-back inspect/apply` 仅作诊断、恢复、replay、兼容写回 |
 | 健康检查 | 临时脚本 | `sdd doctor` 检查配置、run evidence、generated entry drift |
 
 ## 5 分钟快速开始
@@ -75,7 +75,7 @@ sdd doctor
 .claude/skills/sdd/...    # managed generated skill
 ```
 
-`sdd init` 是项目级接入，不是每个 branch 都要重复执行的 workflow 入口。具体需求进入哪个 workflow partition，由当前 Git branch 或显式 `--branch` 决定；`specs/<partition>/spec.md`、`plan.md`、`tasks.md` 通常由 `/sdd:spec`、`/sdd:plan`、`/sdd:tasks` 逐步建立，或在显式 `--scaffold-docs` 时生成 starter docs。
+`sdd init` 是项目级接入，不是每个 branch 都要重复执行的 workflow 入口。具体需求进入哪个 workflow partition，由当前 Git branch 或显式 `--branch` 决定；`specs/<partition>/spec.md`、`plan.md`、`tasks.md` 通常在 spec / plan / tasks 阶段逐步建立，或在显式 `--scaffold-docs` 时生成 starter docs。
 
 ### 3. 在 Claude Code 里继续
 
@@ -85,11 +85,11 @@ sdd doctor
 /sdd
 ```
 
-`/sdd` 会先读取 `sdd status`，再根据 CLI/core 的 recommended next command 判断下一步是补 spec、写 plan、拆 tasks、执行 task、运行 `/sdd:test`，还是处理 sync-back。
+`/sdd` 会先读取 `sdd status`，再根据 CLI/core 的 recommended next command 判断下一步是补 spec、写 plan、拆 tasks、继续顺序 `sdd do task`、按 task/batch/wave 边界运行 `/sdd:test`，还是进入 `sdd ship --dry-run` 出货前检查。当前 Claude Code 投影正常入口为 `spec`、`plan`、`tasks`、`do`、`test`、`ship`、`doctor`；`sync-back` 保留为诊断/恢复/replay/兼容入口，`verifies`、`verify`、`init`、`update`、`run-task`、`verify-task` 是 CLI / instruction action，不是当前默认 slash 用户入口。
 
 ## 主工作流
 
-常见单任务路径如下。`/sdd:test` 是当前主运行时门禁；`sdd verify task` 只保留给兼容诊断和旧 run replay。
+常见主路径如下。`/sdd:do` 负责顺序实现证据，`/sdd:test` 按 tasks.md + verify.md 中声明的 task/batch/wave 验证边界执行；`sdd verify task` 和 `sdd sync-back inspect|apply` 只保留给兼容诊断、恢复和旧 run replay。
 
 ```bash
 # 读状态、任务边界和路由
@@ -97,30 +97,25 @@ sdd status --branch master
 sdd tasks inspect <task_id> --branch master
 sdd tasks route <task_id> --branch master
 
-# 确保 verify contract 与 tasks.md 一致
-sdd verifies inspect --branch master
-sdd verifies write --branch master --force   # 仅在缺失或 stale 时刷新
-
-# 执行 task。若 review-lite / validation gate 要求外部 artifacts，先用 artifact template/validate 补齐后重跑。
+# tasks 阶段应产出 tasks.md 与 verify.md；test 阶段只消费 verify contract
 sdd do task <task_id> --branch master --approved \
   --review-artifact artifacts/review-<task_id>.md \
   --validation-artifact artifacts/validation-<task_id>.md
 
-# 执行验证命令、生成 test evidence、判断 acceptance coverage
-sdd test task <task_id> --branch master --run <run_id>
+# 执行验证命令、生成 test evidence、判断 acceptance coverage；batch_end/wave_end 任务按 verify.md 合并验证
+sdd test task <task_id> --branch master
+sdd test batch <batch_id> --branch master
+sdd test wave --branch master --wave 1
 
-# 写回前先 inspect；复杂/跨 branch 场景按 approval card 决定是否加 --approved
-sdd sync-back inspect <run_id> --task <task_id> --branch master
-sdd sync-back apply <run_id> --task <task_id> --branch master [--approved]
-
+# 验证通过后进入决策卡或出货前本地只读门禁
+sdd ship --branch master --dry-run
 # 可选：让前台 subagent 做观察/调研，主 agent 先消费 digest，需要时再 deep-read artifact
 sdd subagents run <task_id> --branch master --run <run_id> --agent observer --json
 
-# 出货前本地只读门禁
-sdd ship --branch master --dry-run
+# 仅显式诊断/恢复/replay 时才使用：sdd verifies inspect、sdd verify task、sdd sync-back inspect|apply
 ```
 
-subagent 输出的 `agents[].digest`、`summaryRefs` 和 `doNotReadUnlessNeededRefs` 用于主 agent 快速消费观察结果；它们始终是 non-authoritative guidance，不能替代 `/sdd:test`、sync-back、ship 或最终风险判断。
+subagent 输出的 `agents[].digest`、`summaryRefs` 和 `doNotReadUnlessNeededRefs` 用于主 agent 快速消费观察结果；它们始终是 non-authoritative guidance，不能替代 `/sdd:test`、decision card、ship 或最终风险判断。
 
 ## 核心事实源
 
@@ -130,16 +125,16 @@ subagent 输出的 `agents[].digest`、`summaryRefs` 和 `doNotReadUnlessNeededR
 | `specs/<partition>/plan.md` | 设计方案、风险控制、验证矩阵 |
 | `specs/<partition>/tasks.md` | 可执行 task、边界、artifact 要求 |
 | `specs/<partition>/verify.md` | 验证设计契约；独立于 task planning / implementation authority |
-| `.sdd/runtime.sqlite` | runtime state、events、projections、evidence ledger 的事实源 |
+| `.sdd/runtime.sqlite` | runtime state、events、projections、evidence ledger、artifact logical-ref 到 physical payload 的事实源 |
 | `.sdd/run-index.json` | 可重建的本地查询索引，不是权威事实源 |
-| `.sdd/runs/<branchSlug>/evidence/artifacts/*` | branch-scoped review / validation / test / subagent artifacts |
+| `.sdd/runs/<branchSlug>/evidence/artifacts/*` | branch-scoped review / validation / test-validation / test / subagent payloads；物理文件可带 runId/hash 后缀 |
 | `.claude/**` | managed AI entry projection，不是手写事实源 |
 
 ## 文档地图
 
 | 文档 | 面向对象 | 用途 |
 |---|---|---|
-| [用户指南](docs/user-guide.md) | 人类用户 | 安装、初始化、执行任务、`/sdd:test`、sync-back、subagent digest、doctor、常见问题 |
+| [用户指南](docs/user-guide.md) | 人类用户 | 安装、初始化、执行任务、test gate、sync-back、subagent digest、doctor、常见问题 |
 | [AI README](docs/ai-readme.md) | Claude Code / AI 操作者 | status-first、artifact、task boundary、sync-back 策略 |
 | [文档信息架构](docs/documentation-information-architecture.md) | 维护者 | Markdown 分类、迁移风险、当前入口地图 |
 | [命令信息架构](docs/architecture/command-information-architecture.md) | 平台维护者 | CLI 命令分层、入口职责和用户路径 |
@@ -236,4 +231,4 @@ sdd doctor
 
 ## 当前状态
 
-截至当前主线文档，Phase 1~7 已完成平台编排、入口投影、分发、harness engineering、agent/skill/team runtime、storage v2、verification/test、sync-back/ship 和 core modularization 等基础；Phase 8 已定稿为 Coding Runtime Convergence：围绕 verifies-centered lifecycle、`/sdd:test` 主运行时门禁、risk workflow gates、subagent 非授权边界、context offload、task-scoped sync-back readiness 和 ship diagnostics/readiness 语义收敛。代码知识图谱不再作为 Phase 8 当前目标，顺延为 Phase 9 Code Graph Signals，并只能作为可选风险、上下文、test-impact、status/doctor 信号源。
+截至当前主线文档，Phase 1~7 已完成平台编排、入口投影、分发、harness engineering、agent/skill/team runtime、storage v2、verification/test、sync-back/ship 和 core modularization 等基础；Phase 8 已定稿为 Coding Runtime Convergence：围绕 verifies-centered lifecycle、`/sdd:tasks -> /sdd:do -> /sdd:test` 顺序实现与 batch/wave 验证、risk workflow gates、subagent 非授权边界、context offload、task-scoped sync-back readiness 和 ship diagnostics/readiness 语义收敛。代码知识图谱不再作为 Phase 8 当前目标，顺延为 Phase 9 Code Graph Signals，并只能作为可选风险、上下文、test-impact、status/doctor 信号源。
