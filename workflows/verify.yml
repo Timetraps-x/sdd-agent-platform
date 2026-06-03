@@ -19,7 +19,7 @@ inputs:
     - schemas/contracts/sdd-result-contract.md
 outputs:
   artifacts:
-    - artifacts/validation-<task>.md
+    - .sdd/runs/<branch>/test/validation-vN.md
     - validation_checkpoint
 phase_gates:
   entry:
@@ -35,7 +35,7 @@ phase_gates:
       - evidence summary
     checkpoint_required: true
 forbidden_auto_transitions:
-  - validation_pass_to_sync_back_without_checkpoint
+  - validation_pass_to_ship_without_goal_verification_truth_alignment
   - auto_fix_on_failure
 allowed_agents:
   - validator

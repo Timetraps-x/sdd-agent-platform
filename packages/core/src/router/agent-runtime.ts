@@ -13,6 +13,7 @@ import {
 import type { LifecycleAutonomyCeiling } from '../lifecycle/decision-gate.js';
 import type { ArtifactResultIngestionStatus } from '../artifacts/ingestion.js';
 import type { SddResultStatus } from '../artifacts/sdd-result.js';
+import type { StageRouteBinding } from './stage-route-binding.js';
 import type { RouteCacheMetadata, RuntimeProfileSpan, TeamModeActivation } from './route-cache.js';
 import type { ApprovalPolicy, LifecycleRiskProfile, LifecycleWorkflowGate } from '../risk.js';
 import type { AgentCapabilityAuthority, AgentCapabilityDomain, AgentCapabilityMaterialPack, MaterialPackLoadPolicy } from '../registries/agent-capability-catalog.js';
@@ -350,6 +351,7 @@ export interface AgentRouterDecision {
   requiredArtifacts: string[];
   blockedReason: string | null;
   nextAction: string;
+  stageRouteBinding?: StageRouteBinding;
   capabilityDecision: AgentCapabilityRouteDecision;
   registrySources?: RuntimeRegistryEntrySource[];
   resolvedAliases?: AgentRuntimeAliasResolution[];

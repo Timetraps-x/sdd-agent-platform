@@ -1,4 +1,4 @@
-# Phase 8.18 Validation — Workflow UX Consolidation, Migration, and Phase 9 Readiness
+# Phase 8.18 Validation — Workflow UX Consolidation, Migration, and Phase 10 Readiness
 
 ## Status
 
@@ -36,12 +36,12 @@ Expected coverage:
 - old sync-back replay.
 - durable gap lifecycle.
 
-### 4. Phase 9 readiness
+### 4. Phase 10 readiness
 
 Expected coverage:
 
 - Phase 8.3-8.12 baseline tests and real cases remain green.
-- Phase 9 readiness records graph signals as optional advisory inputs only.
+- Phase 10 readiness records graph signals as optional advisory inputs only.
 
 ## Alignment closure
 
@@ -87,8 +87,8 @@ Coverage notes:
 
 - Normal help/docs/generated entries route through spec → plan → tasks → do → test → decision card/ship; low-level sync-back remains diagnostic/recovery/replay only.
 - `/sdd:test` and `sdd test task` consume current `verify.md` and block missing/stale contracts instead of generating or refreshing it.
-- Doctor now reports Phase 8.18 legacy sidecars, `runs.state_json.syncBack` compatibility/divergence, old `/sdd:syncback` projection, and Phase 9 advisory-only readiness.
-- Phase 9 readiness is recorded as `code_graph_signals=optional_advisory_only authority=phase8_runtime_policy`.
+- Doctor now reports Phase 8.18 legacy sidecars, `runs.state_json.syncBack` compatibility/divergence, old `/sdd:syncback` projection, and Phase 10 advisory-only readiness.
+- Phase 10 readiness is recorded as `code_graph_signals=optional_advisory_only authority=phase8_runtime_policy`.
 
 ## Real-case regression closure — 2026-05-21
 
@@ -155,4 +155,4 @@ Coverage notes:
 
 ## Completion rule
 
-Phase 8.18 passes because the ordinary workflow is consolidated without mechanical `/sdd:syncback`, compatibility paths remain explicit, Phase 8.3-8.12 behavior remains green, and Phase 9 graph work is gated as advisory-only.
+Phase 8.18 passes because the ordinary workflow is consolidated without mechanical `/sdd:syncback`, compatibility paths remain explicit, Phase 8.3-8.12 behavior remains green, and Phase 10 graph work is gated as advisory-only.

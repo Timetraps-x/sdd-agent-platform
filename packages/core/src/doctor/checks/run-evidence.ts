@@ -189,7 +189,7 @@ async function inspectLatestRunEvidenceFastPath(projectRoot: string, branch: str
       message: `Workflow State Resolver inspected latest run ${latestRun.runId} for ${workflow.branch} without deep evidence scan.`
     }];
     for (const conflict of workflow.affectedFileConflicts) {
-      checks.push({ level: 'WARN', check: 'run_evidence_fast_path_conflict', message: `Affected file ${conflict.file} is active in run ${conflict.runId} for ${conflict.partition}/${conflict.taskId}.`, action: 'Use sdd sync-back inspect or sdd doctor --all-runs for deep runtime evidence diagnostics.' });
+      checks.push({ level: 'WARN', check: 'run_evidence_fast_path_conflict', message: `Affected file ${conflict.file} is active in run ${conflict.runId} for ${conflict.partition}/${conflict.taskId}.`, action: 'Use sdd status or sdd doctor --all-runs for deep runtime evidence diagnostics.' });
     }
     return checks;
   } catch (error) {
@@ -222,7 +222,7 @@ function inspectArtifactScopeConsistency(state: RunState, invocationLedger: Awai
       level: 'FAIL',
       check: 'artifact_scope',
       message: `${state.runId}: ${artifactWrites.length} artifact write(s) are attached to an unscoped run.`,
-      action: 'Create runs with sdd run create --branch <branch> --task <task_id> before writing artifacts.'
+      action: 'Create scoped runtime state with sdd run create --branch <branch> --task <task_id> before registering stage evidence.'
     });
   }
   for (const entry of artifactWrites) {
@@ -231,7 +231,7 @@ function inspectArtifactScopeConsistency(state: RunState, invocationLedger: Awai
         level: 'FAIL',
         check: 'artifact_scope',
         message: `${state.runId}: artifact ${entry.ref} is scoped to task ${entry.taskId}, but run task is ${state.taskId}.`,
-        action: 'Write artifacts only through the scoped run/task pair that owns the evidence.'
+        action: 'Register evidence only through the scoped run/task pair that owns the stage evidence ref.'
       });
     }
     if (entry.branch && state.partition && entry.branch !== state.partition && entry.branch !== state.gitBranch) {
@@ -239,7 +239,7 @@ function inspectArtifactScopeConsistency(state: RunState, invocationLedger: Awai
         level: 'FAIL',
         check: 'artifact_scope',
         message: `${state.runId}: artifact ${entry.ref} is scoped to branch ${entry.branch}, but run branch is ${state.gitBranch ?? state.partition}.`,
-        action: 'Reject branch/run mismatches before artifact writes.'
+        action: 'Reject branch/run mismatches before registering stage evidence refs.'
       });
     }
   }

@@ -31,11 +31,12 @@ test('writeVerifyContract creates task-derived verify contract', async () => {
 
     const written = await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
     const inspection = await inspectVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
-
     assert.equal(written.status, 'created');
     assert.match(written.content, /contract: sdd-verify-doc-v1/);
+    assert.doesNotMatch(written.content, /based_on_tasks_/);
+    assert.doesNotMatch(written.content, /created_at:/);
     assert.match(written.content, /verification_batches:/);
-    assert.match(written.content, /id: \"task-T1\"/);
+    assert.match(written.content, /id: "task-T1"/);
     assert.match(written.content, /failure_policy:\n      repair_flow: deferred/);
     assert.match(written.content, /\| T1 \|/);
     assert.match(written.content, /author_role: verification-designer/);
@@ -131,8 +132,8 @@ Only UI image.
   }
 });
 
-test('inspectVerifyContract warns when verify document is stale', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'sdd-verify-contract-stale-'));
+test('inspectVerifyContract warns when verify matrix no longer mentions current tasks', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-verify-contract-task-drift-'));
   try {
     await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []));
     await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
@@ -141,55 +142,37 @@ test('inspectVerifyContract warns when verify document is stale', async () => {
     const inspection = await inspectVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
 
     assert.equal(inspection.status, 'WARN');
-    assert.equal(inspection.issues.some((issue) => issue.field === 'based_on_tasks_contract_hash'), true);
+    assert.equal(inspection.issues.some((issue) => issue.field === 'based_on_tasks_contract_hash'), false);
     assert.equal(inspection.issues.some((issue) => issue.field === 'tasks' && /T2/.test(issue.message)), true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test('inspectVerifyContract blocks legacy verify documents without tasks contract hash', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'sdd-verify-contract-legacy-'));
+test('inspectVerifyContract ignores legacy based_on metadata', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-verify-contract-legacy-ignored-'));
   try {
     await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []));
     const written = await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
-    await writeFile(path.join(root, 'specs', 'feature', 'verify.md'), written.content.replace(/^based_on_tasks_contract_hash: .+\n/m, ''), 'utf8');
+    const legacy = written.content.replace('author_role: verification-designer', 'based_on_tasks_contract_hash: legacy\nbased_on_tasks_hash: legacy\nauthor_role: verification-designer');
+    await writeFile(path.join(root, 'specs', 'feature', 'verify.md'), legacy, 'utf8');
 
     const inspection = await inspectVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
 
-    assert.equal(inspection.status, 'BLOCKED');
-    assert.equal(inspection.issues.some((issue) => issue.field === 'based_on_tasks_contract_hash' && issue.level === 'FAIL'), true);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test('writeVerifyContract upgrades legacy verify documents without force', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'sdd-verify-contract-upgrade-'));
-  try {
-    await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []));
-    const written = await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
-    await writeFile(path.join(root, 'specs', 'feature', 'verify.md'), written.content.replace(/^based_on_tasks_contract_hash: .+\n/m, ''), 'utf8');
-
-    const upgraded = await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
-    const inspection = await inspectVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
-
-    assert.equal(upgraded.status, 'updated');
-    assert.match(upgraded.content, /based_on_tasks_contract_hash: /);
     assert.equal(inspection.status, 'PASS');
+    assert.equal(inspection.issues.some((issue) => issue.field === 'based_on_tasks_contract_hash'), false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test('writeVerifyContract preserves stale bound verify documents without force', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'sdd-verify-contract-preserve-stale-'));
+test('writeVerifyContract preserves current verify documents without based_on metadata', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-verify-contract-preserve-current-'));
   try {
     await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []));
     const written = await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
     const verifyPath = path.join(root, 'specs', 'feature', 'verify.md');
     const initial = await readFile(verifyPath, 'utf8');
-    await writeFile(path.join(root, 'specs', 'feature', 'tasks.md'), validTaskMarkdown('T2', []), 'utf8');
 
     const preserved = await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
     const inspection = await inspectVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
@@ -197,7 +180,8 @@ test('writeVerifyContract preserves stale bound verify documents without force',
     assert.equal(written.status, 'created');
     assert.equal(preserved.status, 'unchanged');
     assert.equal(preserved.content, initial);
-    assert.equal(inspection.status, 'WARN');
+    assert.doesNotMatch(preserved.content, /based_on_tasks_/);
+    assert.equal(inspection.status, 'PASS');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -1,6 +1,6 @@
 {
   "name": "sdd-agent-platform",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "type": "module",
   "description": "Local SDD + subagent workflow platform for Claude Code.",
   "license": "MIT",

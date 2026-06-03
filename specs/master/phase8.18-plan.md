@@ -1,4 +1,4 @@
-# Phase 8.18 Plan — Workflow UX Consolidation, Migration, and Phase 9 Readiness
+# Phase 8.18 Plan — Workflow UX Consolidation, Migration, and Phase 10 Readiness
 
 ## Implementation strategy
 
@@ -6,7 +6,7 @@
 2. Move sync-back/verifies/verify low-level commands into diagnostic/recovery/compatibility documentation and CLI help grouping.
 3. Add migration/doctor checks for old verify/tasks contracts, old sync-back state summaries, old proposal payloads, legacy sidecars, old managed projections, and runtime schema mismatch.
 4. Add real-case validation matrix covering direct-safe, full SDD, validation waves, blocked selector, formatting-only drift, semantic stale, advisor escalation, hard-fail monotonicity, old sync-back replay, and durable gaps.
-5. Update Phase 9 handoff/readiness text so code graph signals are optional advisory inputs only.
+5. Update Phase 10 handoff/readiness text so code graph signals are optional advisory inputs only.
 6. Run Phase 8.3-8.12 baseline regressions plus new post-8.13 validations.
 
 ## Likely files
@@ -28,7 +28,7 @@
 - `docs/ai-readme.md`
 - `docs/architecture/command-information-architecture.md`
 - `docs/architecture/sdd-agent-platform-architecture.md`
-- `specs/master/phase9-spec.md`
+- `specs/master/phase10-spec.md`
 
 ## Compatibility strategy
 

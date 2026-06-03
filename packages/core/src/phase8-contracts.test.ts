@@ -33,7 +33,7 @@ test('Phase 8 contract objects expose required runtime boundaries', () => {
     contract: LIFECYCLE_RISK_DECISION_CONTRACT_VERSION,
     scope,
     profile: 'compact',
-    requiredStages: ['tasks', 'verifies', 'do', 'test', 'goal-verify', 'sync-back'],
+    requiredStages: ['tasks', 'verifies', 'do', 'test', 'goal-verify'],
     skippedStages: [],
     blockedStages: [],
     requiredEvidence: [],
@@ -209,9 +209,8 @@ test('work units, subagents, context offload, evidence, and model artifacts stay
     commands: [],
     acceptanceCoverage: [],
     capabilityEvidence: [],
-    syncBackReady: false,
     gaps: [],
-    next: 'sdd ship --branch master --dry-run',
+    next: 'sdd test close --branch master --target goal-verify --compact-json',
     generatedAt: now
   };
 

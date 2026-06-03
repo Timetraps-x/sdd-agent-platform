@@ -51,10 +51,10 @@ const BUILT_IN_WORKFLOW_GATES: WorkflowGateContract[] = [
     command: 'sdd instructions tasks --json',
     requiredInputs: ['approved spec', 'approved plan', 'task boundary candidates'],
     allowedAgents: ['planner', 'reviewer'],
-    requiredArtifacts: ['specs/<branch>/tasks.md'],
-    gateConditions: ['each task has boundary', 'affected files declared when knowable', 'validation declared'],
+    requiredArtifacts: ['specs/<branch>/tasks.md', '.sdd/runs/<branch>/tasks/*.md', 'specs/<branch>/verify.md', '.sdd/runs/<branch>/verifies/*.md'],
+    gateConditions: ['each task has boundary', 'affected files declared when knowable', 'validation declared', 'verifies closes only after tasks handoff'],
     gapClosureBehavior: 'Run sdd tasks gaps and fix blocking task metadata before implementation.',
-    nextAction: 'Create executable sdd-task blocks, then run sdd tasks gaps --branch <branch>.'
+    nextAction: 'Close tasks, then close verifies through the /sdd:tasks bundle when runtime handoff targets verifies.'
   },
   {
     version: WORKFLOW_GATE_CONTRACT_VERSION,
@@ -62,21 +62,21 @@ const BUILT_IN_WORKFLOW_GATES: WorkflowGateContract[] = [
     command: 'sdd do task <task_id>',
     requiredInputs: ['selected task', 'boundary', 'acceptance', 'declared validation'],
     allowedAgents: ['scout', 'implementer', 'reviewer', 'debugger', 'validator'],
-    requiredArtifacts: ['artifacts/implement-<task>.md', 'artifacts/review-<task>.md', 'artifacts/validation-<task>.md'],
-    gateConditions: ['single selected task', 'no blocking task gaps', 'artifact template available'],
-    gapClosureBehavior: 'Block on missing boundary, missing validation, invalid artifact, or expanded scope.',
-    nextAction: 'Run inside the selected task boundary and record sdd-result artifacts before test.'
+    requiredArtifacts: ['.sdd/runs/<branch>/do/implementation-vN.md', '.sdd/runs/<branch>/do/code-review-vN.md', '.sdd/runs/<branch>/do/do-manager-vN.md'],
+    gateConditions: ['single selected task', 'no blocking task gaps', 'reviewed implementation evidence', 'manager closure request'],
+    gapClosureBehavior: 'Block on missing boundary, missing validation, invalid stage evidence, or expanded scope.',
+    nextAction: 'Run inside the selected task boundary and record .sdd/runs/<branch>/do/*.md evidence before test.'
   },
   {
     version: WORKFLOW_GATE_CONTRACT_VERSION,
     id: 'test',
-    command: 'sdd test task <task_id> | sdd test batch <batch_id> | sdd test wave',
-    requiredInputs: ['task, batch, or wave boundary', 'validation command ledger', 'validation evidence'],
+    command: 'sdd test <validation_unit_id-or-validation_text>',
+    requiredInputs: ['verify.md validation unit boundary', 'validation command ledger', 'validation evidence'],
     allowedAgents: ['validator', 'reviewer'],
-    requiredArtifacts: ['artifacts/validation-<task>.md', 'workflow gate decision when PASS'],
-    gateConditions: ['acceptance mapped to evidence', 'validation gaps explicit', 'workflow gate policy known'],
+    requiredArtifacts: ['.sdd/runs/<branch>/test/*.md', '.sdd/runs/<branch>/goal-verify/*.md', 'truthAlignment projection when goal-verify closes'],
+    gateConditions: ['acceptance mapped to evidence', 'validation gaps explicit', 'workflow gate policy known', 'goal-verify closes before ship'],
     gapClosureBehavior: 'Return PASS, FAIL, or BLOCKED when command execution or acceptance evidence is incomplete.',
-    nextAction: 'Proceed to decision card if policy requires one, otherwise ship dry-run after PASS.'
+    nextAction: 'Close test evidence, then close goal-verify before ship readiness.'
   },
   {
     version: WORKFLOW_GATE_CONTRACT_VERSION,

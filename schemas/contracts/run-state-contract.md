@@ -3,59 +3,54 @@
 ## Header
 
 - contract: `sdd-run-state-v1`
-- version: `1.3.0`
-- phase: `1.3`
-- storage: `.sdd/runs/<run_id>/state.json`
-- owner: `core/run-state`
-- writer: runtime CLI/core
-- readers: CLI status, doctor, resume, validator, future graph
+- version: `9.23.0`
+- phase: `9.23`
+- storage: `.sdd/runtime.sqlite`
+- owner: `core/runtime-store`
+- writer: runtime CLI/core SQLite writes
+- readers: CLI status, doctor, resume, validator, workflow gate, future graph
 
 ## Purpose
 
-`state.json` is the current run snapshot. It records enough state to resume, audit, inspect gaps, check liveness, and connect runtime facts to SDD semantic documents.
+Runtime state is the current workflow snapshot. It records lifecycle, task, validation-unit, gate, projection, and selected-evidence metadata needed to resume, audit, inspect gaps, and connect runtime facts to SDD semantic documents.
 
-## Contract ID Compatibility
+## Storage Boundary
 
-- Canonical Phase 1.3 contract id: `sdd-run-state-v1`. New run state snapshots must use this id.
-- Legacy Phase 1.2 contract id accepted for existing run evidence: `phase-1.2-run-state-contract`.
-- Phase 1.3 readers/resume/doctor specs should accept legacy run snapshots for inspection and emit `WARN` about migration instead of blocking static evidence review.
-- Migration rule: do not rewrite historical `state.json` files automatically. A resumed run may write the canonical id only as part of an intentional state update in a later runtime phase.
-- Unknown contract ids remain `FAIL` for compatibility checks.
+- Mutable runtime facts live in `.sdd/runtime.sqlite`; runtime must not generate or modify Markdown.
+- Stage evidence is agent-authored Markdown under `.sdd/runs/<branch>/<stage>/*.md` and is referenced by ref/hash only.
+- Runtime state stores projection metadata, selected evidence pointers, gates, and statuses; it does not store Markdown bodies.
+- Current readers must not treat per-run filesystem snapshots as authoritative workflow truth.
 ## Required Shape
 
 ```json
 {
   "contract": "sdd-run-state-v1",
-  "version": "1.3.0",
-  "runId": "YYYYMMDD-001",
-  "runtimeVersion": "phase-1.x",
-  "status": "created|running|completed|blocked|failed",
-  "phase": "spec|plan|tasks|do|verify|doctor|null",
+  "version": "9.23.0",
+  "branch": "feature-x",
+  "runtimeStore": ".sdd/runtime.sqlite",
+  "status": "not_started|in_progress|blocked|ready|completed",
+  "currentStage": "spec|plan|tasks|verifies|do|test|goal-verify|ship|null",
   "currentTask": null,
-  "createdAt": "ISO-8601",
+  "currentValidationUnit": null,
   "updatedAt": "ISO-8601",
-  "projectRoot": "absolute path",
   "projectConfigPath": ".sdd/project.yml",
-  "eventLogPath": ".sdd/runs/<run_id>/events.jsonl",
-  "artifactRoot": ".sdd/runs/<run_id>/artifacts",
-  "lifecycleDecision": {},
-  "tasks": {},
-  "agents": {},
-  "delegations": {},
-  "artifacts": [],
-  "validation": {},
-  "syncBack": {}
+  "sourceRefs": [{ "ref": "specs/<branch>/tasks.md", "hash": "sha256", "kind": "task_document" }],
+  "selectedEvidence": [{ "ref": ".sdd/runs/<branch>/do/implementation-v1.md", "hash": "sha256", "status": "accepted" }],
+  "lifecycleState": {},
+  "taskStates": {},
+  "validationUnitStates": {},
+  "gates": {},
+  "projections": {}
 }
 ```
 
 ## Rules
 
-- `state.json` is a snapshot, not the audit history. Historical facts belong to `events.jsonl`.
-- Large agent output belongs to artifacts, not inline state fields.
+- Runtime state is a current snapshot, not the audit history. Append-only runtime facts belong to SQLite events/ledger records.
+- Large agent output belongs to stage evidence files under `.sdd/runs/<branch>/<stage>/*.md`, not inline state fields.
 - `delegations` must use `sdd-delegation-liveness-v1` once delegation runtime exists.
 - `lifecycleDecision` must use `sdd-lifecycle-decision-v1`.
-
-- Artifact paths in `artifactRoot` are repo-relative run roots (`.sdd/runs/<run_id>/artifacts`). Entries in `artifacts` should use run-relative paths such as `artifacts/review-T1.md`; runtime helper inputs that create artifacts remain artifact-root-relative such as `review-T1.md`.
+- Evidence entries must use repo-relative stage evidence refs plus hashes; downstream gates consume selected accepted refs only.
 ## Extension Points
 
 Add fields under existing object sections. Do not rename top-level keys without a new contract version.

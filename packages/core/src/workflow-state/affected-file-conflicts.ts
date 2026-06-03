@@ -7,7 +7,6 @@ export interface WorkflowAffectedFileConflict {
   taskId: string;
   runId: string;
   runStatus: RunState['status'];
-  syncBackStatus: RunState['syncBack']['status'];
   updatedAt: string;
 }
 
@@ -31,7 +30,6 @@ export function affectedFileConflictsForSelectedRun(states: RunState[], selected
           taskId: state.taskId,
           runId: state.runId,
           runStatus: state.status,
-          syncBackStatus: state.syncBack.status,
           updatedAt: state.updatedAt
         });
       }
@@ -71,7 +69,7 @@ function selectedSupersedesCandidate(selected: RunState, candidate: RunState): b
     selected.status === 'completed' &&
     selected.validation.status === 'pass' &&
     Date.parse(selected.updatedAt) > Date.parse(candidate.updatedAt) &&
-    (candidate.status === 'failed' || candidate.status === 'blocked' || candidate.validation.status === 'fail' || candidate.validation.status === 'blocked' || candidate.syncBack.status === 'proposed')
+    (candidate.status === 'failed' || candidate.status === 'blocked' || candidate.validation.status === 'fail' || candidate.validation.status === 'blocked')
   );
 }
 

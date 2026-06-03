@@ -38,7 +38,7 @@ test('lifecycle risk kernel selects compact for bounded context and evidence sig
   });
 
   assert.equal(decision.profile, 'compact');
-  assert.deepEqual(decision.requiredStages, ['tasks', 'verifies', 'do', 'test', 'goal-verify', 'sync-back']);
+  assert.deepEqual(decision.requiredStages, ['tasks', 'verifies', 'do', 'test', 'goal-verify']);
   assert.equal(decision.approvalPolicy, 'review-required');
   assert.equal(decision.requiredReviews.some((review) => review.kind === 'evidence'), true);
 });
@@ -52,7 +52,7 @@ test('lifecycle risk kernel selects full for source runtime and security risks',
   const decision = evaluateLifecycleRiskDecisionFromProfile(profile, knownFacts(), '2026-05-01T00:00:00.000Z');
 
   assert.equal(decision.profile, 'full');
-  assert.deepEqual(decision.requiredStages, ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'sync-back']);
+  assert.deepEqual(decision.requiredStages, ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'ship']);
   assert.equal(decision.requiredReviews.some((review) => review.kind === 'source-boundary'), true);
   assert.equal(decision.requiredReviews.some((review) => review.kind === 'runtime-state'), true);
   assert.equal(decision.requiredReviews.some((review) => review.kind === 'security'), true);
@@ -90,7 +90,7 @@ test('lifecycle risk kernel blocks unknown intent or blocked signals first', () 
 
   assert.equal(unknownIntent.profile, 'blocked');
   assert.deepEqual(unknownIntent.requiredStages, []);
-  assert.deepEqual(unknownIntent.blockedStages, ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'sync-back', 'ship']);
+  assert.deepEqual(unknownIntent.blockedStages, ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'ship']);
   assert.equal(unknownIntent.approvalPolicy, 'blocked');
   assert.equal(blockedSignal.profile, 'blocked');
   assert.equal(blockedSignal.approvalPolicy, 'blocked');

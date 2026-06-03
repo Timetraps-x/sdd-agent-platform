@@ -20,4 +20,7 @@ export interface DelegationRecord {
   expectedArtifact: string;
   terminalEventRequired: boolean;
   terminalEventAt?: string | null;
+  attempt?: number;
+  retryOf?: string | null;
+  replayReason?: 'document_contract_refresh' | 'artifact_reingest' | 'validation_replay' | 'manual_retry' | 'runtime_recovery' | null;
 }

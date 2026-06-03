@@ -7,7 +7,7 @@ Phase 8.17 在 hybrid workflow-gate runtime 成型后，重整 `/sdd:test`、val
 ## 2. 依赖
 
 - depends_on: Phase 8.16 Hybrid Workflow Gate Runtime
-- blocks: Phase 8.18 Workflow UX Consolidation, Migration, and Phase 9 Readiness
+- blocks: Phase 8.18 Workflow UX Consolidation, Migration, and Phase 10 Readiness
 - required_by: Phase 8.18
 
 ## 3. 范围

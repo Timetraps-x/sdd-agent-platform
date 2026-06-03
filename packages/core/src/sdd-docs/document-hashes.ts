@@ -40,12 +40,87 @@ const TOP_LEVEL_CONTRACT_SECTION_TITLES = [
   'Phase Gate Checkpoint'
 ];
 
+const RUNTIME_METADATA_KEYS = new Set([
+  'accepted_status',
+  'close_status',
+  'created_at',
+  'decision_id',
+  'generated_at',
+  'generatedat',
+  'reviewhash',
+  'run_id',
+  'runtime_decision_id',
+  'targethash',
+  'updated_at'
+]);
+
 export function hashDocumentContent(raw: string): string {
-  return sha256(raw.replace(/\r\n/g, '\n'));
+  return sha256(normalizeLineEndings(raw));
+}
+
+export function hashNormalizedMarkdownContent(raw: string | null): string | null {
+  return raw === null ? null : sha256(normalizeMarkdownContentV1(raw));
+}
+
+export function normalizeMarkdownContentV1(raw: string): string {
+  const withoutBom = raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw;
+  let lines = normalizeLineEndings(withoutBom).split('\n');
+  if (lines[0]?.trim() === '---') {
+    const frontmatterEnd = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
+    if (frontmatterEnd > 0) {
+      const frontmatter = lines.slice(1, frontmatterEnd).filter((line) => !isRuntimeMetadataLine(line));
+      lines = [...(frontmatter.some((line) => line.trim()) ? ['---', ...frontmatter, '---'] : []), ...lines.slice(frontmatterEnd + 1)];
+    }
+  }
+
+  const normalized: string[] = [];
+  let fence: { character: '`' | '~'; length: number } | null = null;
+  let previousBlank = false;
+
+  for (const line of lines) {
+    if (fence) {
+      normalized.push(line);
+      if (isClosingFence(line, fence)) {
+        fence = null;
+      }
+      previousBlank = false;
+      continue;
+    }
+
+    const openingFence = parseOpeningFence(line);
+    if (openingFence) {
+      normalized.push(line);
+      fence = openingFence;
+      previousBlank = false;
+      continue;
+    }
+
+    const withoutTrailingWhitespace = line.replace(/[ \t]+$/g, '');
+    if (isStandaloneHtmlComment(withoutTrailingWhitespace) || isRuntimeMetadataLine(withoutTrailingWhitespace)) {
+      continue;
+    }
+    if (withoutTrailingWhitespace.trim() === '') {
+      if (!previousBlank) {
+        normalized.push('');
+        previousBlank = true;
+      }
+      continue;
+    }
+    normalized.push(withoutTrailingWhitespace);
+    previousBlank = false;
+  }
+
+  while (normalized.length > 0 && normalized[0] === '') {
+    normalized.shift();
+  }
+  while (normalized.length > 0 && normalized[normalized.length - 1] === '') {
+    normalized.pop();
+  }
+  return normalized.length > 0 ? `${normalized.join('\n')}\n` : '';
 }
 
 export function hashSemanticDocument(raw: string | null): string | null {
-  return raw === null ? null : sha256(normalizeSemanticMarkdown(raw));
+  return hashNormalizedMarkdownContent(raw);
 }
 
 export function hashTasksContract(raw: string | null): string | null {
@@ -82,14 +157,38 @@ function parseTaskContracts(raw: string): unknown[] {
   }).sort((left, right) => String((left as { id: string | null }).id ?? '').localeCompare(String((right as { id: string | null }).id ?? '')));
 }
 
-function normalizeSemanticMarkdown(raw: string): string {
-  return raw
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .filter((line) => !/^\s*(created_at|updated_at|generatedAt|generated_at|run_id):/i.test(line))
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join('\n');
+function normalizeLineEndings(raw: string): string {
+  return raw.replace(/\r\n?/g, '\n');
+}
+
+function parseOpeningFence(line: string): { character: '`' | '~'; length: number } | null {
+  const match = line.match(/^\s*(`{3,}|~{3,})/);
+  if (!match) {
+    return null;
+  }
+  const marker = match[1];
+  return { character: marker[0] as '`' | '~', length: marker.length };
+}
+
+function isClosingFence(line: string, fence: { character: '`' | '~'; length: number }): boolean {
+  const escaped = fence.character === '`' ? '`' : '~';
+  const match = line.match(new RegExp(`^\\s*(${escaped}{${fence.length},})\\s*$`));
+  return Boolean(match);
+}
+
+function isStandaloneHtmlComment(line: string): boolean {
+  return /^\s*<!--[\s\S]*?-->\s*$/.test(line);
+}
+
+function isRuntimeMetadataLine(line: string): boolean {
+  const match = line.match(/^\s*(?:-\s*)?([A-Za-z0-9_]+):\s*/);
+  if (!match) {
+    return false;
+  }
+  const key = match[1];
+  const normalizedKey = key.toLowerCase();
+  return /^based_on_.*_hash$/.test(normalizedKey)
+    || RUNTIME_METADATA_KEYS.has(normalizedKey);
 }
 
 function normalizeSectionText(value: string | null): string | null {

@@ -10,7 +10,7 @@ Phase 8 is a full architecture convergence phase, not a Phase 8.0 sub-slice. Its
 
 The original Phase 8 convergence work established runtime primitives for lifecycle risk, stage handoff, work units, context offload, subagents, `sdd test task`, sync-back, status, doctor, and ship. Those primitives are now treated as foundation/provenance for the remaining Phase 8.x work.
 
-Phase 8.3-8.12 completed professional capability runtime, workflow UX, workflow memory authority, latest eligible selection, and task-centric evidence read models. Phase 8.13-8.18 continues that foundation by repartitioning workflow document ownership, adding semantic contract hashes and durable gaps, introducing authority-bounded agent-team/advisor evidence, implementing hybrid workflow gates, separating validation waves from review gates, and consolidating migration/Phase 9 readiness. Phase 8.19 refines the `/sdd:tasks -> /sdd:do -> /sdd:test` orchestration so implementation can progress sequentially without per-task validation blocking and validation can run at batch/wave boundaries.
+Phase 8.3-8.12 completed professional capability runtime, workflow UX, workflow memory authority, latest eligible selection, and task-centric evidence read models. Phase 8.13-8.18 continues that foundation by repartitioning workflow document ownership, adding semantic contract hashes and durable gaps, introducing authority-bounded agent-team/advisor evidence, implementing hybrid workflow gates, separating validation waves from review gates, and consolidating migration/Phase 10 readiness. Phase 8.19 refines the `/sdd:tasks -> /sdd:do -> /sdd:test` orchestration so implementation can progress sequentially without per-task validation blocking and validation can run at batch/wave boundaries.
 
 ## In scope
 
@@ -27,7 +27,7 @@ Phase 8.3-8.12 completed professional capability runtime, workflow UX, workflow 
 - Keep byte/token accounting only as guardrail, diagnostics, or per-context safety, not as the primary optimization model.
 - Unify `/sdd:test` so it consumes `verify.md`, executes validation commands or waves, collects evidence, evaluates acceptance coverage, and invokes workflow gates without becoming the `verify.md` author or normal sync-back step.
 - Keep low-level `sdd verify task` only as compatibility or diagnostic capability, not as a primary `/sdd:` lifecycle stage.
-- Prepare a Phase 9 handoff for code graph signals without implementing code graph in Phase 8.
+- Prepare a Phase 10 handoff for code graph signals without implementing code graph in Phase 8.
 - Persist new runtime decisions initially through artifacts/projections, with a path to stable Runtime Store schema once contracts settle.
 
 ## Out of scope
@@ -37,7 +37,7 @@ Phase 8.3-8.12 completed professional capability runtime, workflow UX, workflow 
 - Do not give subagents lifecycle stage ownership or final gate authority.
 - Do not make independent worktrees the default subagent model.
 - Do not implement a broad agent marketplace in this phase.
-- Do not implement code graph signal providers in this phase; code graph is deferred to Phase 9 after Phase 8 consumers stabilize.
+- Do not implement code graph signal providers in this phase; code graph is deferred to Phase 10 after Phase 8 consumers stabilize.
 - Do not keep `TokenHealth` or `ContextBudget` as the primary architecture vocabulary for context optimization.
 - Do not keep standalone `/sdd:verify` as a primary slash lifecycle command.
 - Do not replace contract/state/evidence with prompt-only orchestration.
@@ -63,7 +63,7 @@ Phase 8.3-8.12 completed professional capability runtime, workflow UX, workflow 
 - AC-16: `/sdd:test` executes commands, records command outputs, maps evidence to acceptance refs, evaluates AC coverage, and returns a unified test evidence result.
 - AC-17: `/sdd:test` PASS no longer recommends `sdd verify task` or mechanical sync-back as the next happy-path step; normal next intent is decision card if needed or `/sdd:ship`, while low-level recovery commands remain explicit diagnostics.
 - AC-18: Low-level verify remains available only as compatibility/diagnostic behavior and is not exposed as a primary slash lifecycle stage.
-- AC-19: Code graph scope is explicitly deferred to Phase 9; Phase 8 keeps only optional signal extension points where needed.
+- AC-19: Code graph scope is explicitly deferred to Phase 10; Phase 8 keeps only optional signal extension points where needed.
 - AC-20: No Phase 8 command, status, doctor, ship, sync-back, or `/sdd:test` gate depends on code graph signals.
 - AC-21: Focused tests cover lifecycle risk direct/compact/full/research/blocked outcomes, stage handoff accepted/rejected/blocked outcomes, subagent non-authoritative result handling, context offload decisions, and unified test evidence evaluation.
 - AC-22: Build, typecheck, full tests, package dry-run, status, tasks list, doctor, and representative `/sdd:test` smoke pass.
@@ -106,9 +106,9 @@ Context load is a runtime signal describing whether raw context should stay inli
 
 The unified test evidence runtime combines validation command execution, evidence capture, acceptance coverage evaluation, policy-backed evidence judgment, and sync-back readiness into `/sdd:test`.
 
-### Phase 9 code graph handoff
+### Phase 10 code graph handoff
 
-Code graph signals are deferred to Phase 9. Phase 8 may define optional extension points for future graph signals, but missing graph signals must not block or degrade Phase 8 lifecycle gates.
+Code graph signals are deferred to Phase 10. Phase 8 may define optional extension points for future graph signals, but missing graph signals must not block or degrade Phase 8 lifecycle gates.
 
 ## Expected behavior
 

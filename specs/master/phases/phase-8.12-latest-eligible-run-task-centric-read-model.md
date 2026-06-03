@@ -9,7 +9,7 @@ Evidence Lookup / FTS-lite 在本阶段作为 P0 evidence location 能力落地�
 ## 2. 依赖
 
 - depends_on: Phase 8.11 Workflow Memory Authority and Sync-back Canonicalization
-- blocks: Phase 9 Code Graph Signals consumers
+- blocks: Phase 10 Code Graph Signals consumers
 - required_by: future graph/compaction/retrieval consumers and workflow UX consumers
 
 ## 3. 范围

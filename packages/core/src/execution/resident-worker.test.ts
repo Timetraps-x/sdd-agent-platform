@@ -12,6 +12,8 @@ import { inspectRun } from '../run-state/inspect-run.js';
 import { readRunState } from '../run-state/run-state.js';
 import { validResultArtifact, validTaskMarkdown, writeBranchDocs } from '../test-support/fixtures.js';
 import { writeVerifyContract } from '../verification/verify-contract.js';
+import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '../risk.js';
+import { parseSddBranch } from '../sdd-docs/task-parser.js';
 import { runBackgroundExecutor } from './background-executor.js';
 import {
   claimResidentWorkerRuntime,
@@ -22,12 +24,18 @@ import {
   writeResidentWorkerRuntimeRecord
 } from './resident-worker.js';
 
+async function seedLifecycleRiskDecision(root: string, branch: string): Promise<void> {
+  const model = await parseSddBranch(root, branch);
+  await recordLifecycleRiskDecisionProjection(root, evaluateLifecycleRiskDecisionForModel(branch, model));
+}
+
 test('resident worker runtime claim persists run-bound runtime evidence', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-resident-worker-claim-'));
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
 
     const result = await claimResidentWorkerRuntime(root, { taskId: 'B1', runtimeId: 'R-B1-implementer-test', leaseSeconds: 60 });
     const runtime = await readResidentWorkerRuntimeRecord(root, result.runId, 'R-B1-implementer-test');
@@ -38,7 +46,7 @@ test('resident worker runtime claim persists run-bound runtime evidence', async 
     assert.equal(result.status, 'claimed');
     assert.equal(result.delegationId, 'B-B1-implementer-001');
     assert.equal(runtime.runtimeId, 'R-B1-implementer-test');
-    assert.equal(runtime.expectedArtifact, 'artifacts/implementer-B1.md');
+    assert.equal(runtime.expectedArtifact, '.sdd/runs/master/do/implementer-B1.md');
     assert.equal(list.runtimes.length, 1);
     assert.equal(list.activeRuntimes, 1);
     assert.equal(inspection.workerRuntimes.length, 1);
@@ -54,6 +62,7 @@ test('resident worker runtime heartbeat renews lease without completing task', a
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
 
     const claimed = await claimResidentWorkerRuntime(root, { taskId: 'B1', runtimeId: 'R-B1-heartbeat', leaseSeconds: 60 });
     const before = claimed.runtime?.leaseExpiresAt;
@@ -78,6 +87,7 @@ test('resident worker runtime stale lease is visible to status and doctor', asyn
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
 
     const claimed = await claimResidentWorkerRuntime(root, { taskId: 'B1', runtimeId: 'R-B1-stale', leaseSeconds: 60 });
     assert.ok(claimed.runtime);
@@ -109,6 +119,7 @@ test('resident worker runtime heartbeat does not reopen terminal delegations', a
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
 
     const claimed = await claimResidentWorkerRuntime(root, { taskId: 'B1', runtimeId: 'R-B1-terminal', leaseSeconds: 60 });
     await writeArtifact(root, claimed.runId, 'implementer-B1.md', validResultArtifact('implementer', 'B1', 'PASS', 'artifacts/implementer-B1.md'));

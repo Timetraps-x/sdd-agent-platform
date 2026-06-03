@@ -28,6 +28,7 @@ export interface RunDocumentSnapshot {
   specContractHash: string | null;
   planContractHash: string | null;
   tasksContractHash: string | null;
+  taskContractHash: string | null;
   planBasedOnSpecHash: string | null;
   tasksBasedOnPlanHash: string | null;
   planBasedOnSpecContractHash: string | null;
@@ -89,6 +90,9 @@ export interface RunStateDelegationRecord {
   expectedArtifact: string;
   terminalEventRequired: boolean;
   terminalEventAt?: string | null;
+  attempt?: number;
+  retryOf?: string | null;
+  replayReason?: 'document_contract_refresh' | 'artifact_reingest' | 'validation_replay' | 'manual_retry' | 'runtime_recovery' | null;
 }
 
 export interface RunStateArtifactIngestionRecord {
@@ -104,6 +108,9 @@ export interface RunStateArtifactIngestionRecord {
   ingestedAt: string;
   issues: RunStateContractValidationIssue[];
   gaps: RunStateTaskGap[];
+  contentDigest?: string;
+  retryOf?: string | null;
+  replayReason?: string | null;
 }
 
 export interface RunStateWorktreeLifecycleRecord {
@@ -174,14 +181,30 @@ export interface RunState {
     commands: string[];
     evidence: string[];
   };
-  syncBack: {
-    mode: 'proposal';
-    proposalPath: string | null;
-    proposalDigest?: string | null;
-    sourceVerifyStatus?: 'PASS' | 'PASS_WITH_GAPS' | 'FAIL' | 'BLOCKED' | 'completed' | 'blocked' | 'failed' | null;
-    status: 'not_created' | 'proposed' | 'applied';
-  };
 }
+
+export interface RunDurationContributor {
+  kind: 'validation' | 'waiting' | 'blocked' | 'queue_or_bind' | 'host_waiting' | 'unknown_gap';
+  durationMs: number;
+  startedAt: string;
+  endedAt: string;
+  reason: string;
+  refs: string[];
+}
+
+export interface RunDurationBreakdown {
+  elapsedDurationMs: number;
+  activeRuntimeDurationMs: number;
+  validationDurationMs: number;
+  waitingDurationMs: number;
+  blockedDurationMs: number;
+  queueOrBindDurationMs: number;
+  unknownGapDurationMs: number;
+  hostWaitingDurationMs: number;
+  slowReason: RunDurationContributor['kind'] | 'active_runtime' | 'none';
+  topContributors: RunDurationContributor[];
+}
+
 
 export interface RunSummary {
   runId: string;
@@ -196,9 +219,9 @@ export interface RunSummary {
   createdAt: string;
   updatedAt: string;
   validationStatus: RunState['validation']['status'];
-  syncBackStatus: RunState['syncBack']['status'];
   taskIds: string[];
   artifactCount: number;
+  durationBreakdown: RunDurationBreakdown;
 }
 
 export interface RuntimeEvent {

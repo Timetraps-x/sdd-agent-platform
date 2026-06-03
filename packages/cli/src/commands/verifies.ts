@@ -50,8 +50,8 @@ function renderVerifyContractInspection(result: VerifyContractInspection): strin
   const lines = [`SDD verify contract for ${result.branch}`, 'decision'];
   lines.push(`- status=${result.status}`);
   lines.push(`- exists=${result.exists} tasks=${result.taskCount}`);
-  lines.push(`- based_on_tasks_contract_hash=${result.basedOnTasksContractHash ?? 'none'} current_tasks_contract_hash=${result.currentTasksContractHash ?? 'none'}`);
-  lines.push(`- based_on_tasks_hash=${result.basedOnTasksHash ?? 'none'} current_tasks_hash=${result.currentTasksHash ?? 'none'}`);
+  lines.push(`- current_tasks_contract_hash=${result.currentTasksContractHash ?? 'none'}`);
+  lines.push(`- current_tasks_hash=${result.currentTasksHash ?? 'none'}`);
   lines.push('evidence');
   lines.push(`- verify_path=${result.verifyPath}`);
   lines.push('gaps');
@@ -89,9 +89,11 @@ function verifyContractFormatText(): string {
 contract: sdd-verify-doc-v1
 version: 1.0.0
 branch: <branch>
-based_on_tasks_contract_hash: <current tasks contract hash>
-based_on_tasks_hash: <current tasks doc hash>
+author_role: verification-designer
+independent_from_roles:
+  - task-planner
+  - implementer
 \`\`\`
 
-Include a task verification matrix and verification rules. Runtime evidence remains in runtime.sqlite and branch evidence artifacts.`;
+Include a task verification matrix and verification rules. Runtime evidence, hashes, and accepted dependency edges remain in runtime.sqlite and branch evidence artifacts.`;
 }

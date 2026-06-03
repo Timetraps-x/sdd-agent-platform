@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  getEvidenceDir,
   getLegacyRunDir,
   getProjectConfigPath,
+  getRunEvidenceRoot,
   getRunsDir
 } from '../runtime-paths.js';
 import { exists } from '../storage/json-io.js';
@@ -17,6 +17,7 @@ import { branchToSafePartition } from '../path-safety.js';
 import { resolveSddContext } from '../sdd-docs/context.js';
 import { parseSddBranch } from '../sdd-docs/task-parser.js';
 import { inspectSddTask } from '../sdd-docs/task-inspection.js';
+import { buildRunDurationBreakdown } from './timing.js';
 
 export async function readRunState(projectRoot: string, runId: string): Promise<RunState> {
   const storedState = await readRuntimeRunState(projectRoot, runId);
@@ -84,13 +85,11 @@ export interface CreateRunOptions {
 
 export async function createRun(projectRoot: string, options: CreateRunOptions = {}): Promise<RunState> {
   await validateProjectConfig(projectRoot);
-  if (Boolean(options.branch) !== Boolean(options.taskId)) {
-    throw new Error('Scoped run creation requires both --branch <branch> and --task <task_id>.');
+  if (options.taskId && !options.branch) {
+    throw new Error('Task-scoped run creation requires --branch <branch>.');
   }
-  const scope = options.branch && options.taskId ? await resolveCreateRunScope(projectRoot, options.branch, options.taskId) : null;
-  await mkdir(getRunsDir(projectRoot), { recursive: true });
+  const scope = options.branch ? await resolveCreateRunScope(projectRoot, options.branch, options.taskId ?? null) : null;
   const runId = options.runId ?? await createUniqueRunId(projectRoot);
-
 
   const now = new Date().toISOString();
   const state: RunState = {
@@ -110,7 +109,7 @@ export async function createRun(projectRoot: string, options: CreateRunOptions =
     projectRoot: path.resolve(projectRoot),
     projectConfigPath: path.relative(projectRoot, getProjectConfigPath(projectRoot)),
     eventLogPath: getRuntimeStoreEventRef(),
-    artifactRoot: path.relative(projectRoot, getEvidenceDir(projectRoot, stateEvidenceBranchSlug(scope?.partition ?? null))),
+    artifactRoot: path.relative(projectRoot, path.join(getRunEvidenceRoot(projectRoot), stateEvidenceBranchSlug(scope?.partition ?? null))),
     lifecycleDecision: options.lifecycleDecision ?? emptyRunLifecycleDecisionRecord(),
     tasks: {},
     agents: {},
@@ -122,11 +121,6 @@ export async function createRun(projectRoot: string, options: CreateRunOptions =
       status: 'not_run',
       commands: [],
       evidence: []
-    },
-    syncBack: {
-      mode: 'proposal',
-      proposalPath: null,
-      status: 'not_created'
     }
   };
 
@@ -134,7 +128,7 @@ export async function createRun(projectRoot: string, options: CreateRunOptions =
   await appendEvent(projectRoot, runId, {
     event: 'run_started',
     runId,
-    summary: scope ? `Scoped run created for ${scope.partition}/${scope.taskId}.` : 'Run created by Phase 7.2 SQLite-first runtime storage',
+    summary: scope ? `Scoped run created for ${scope.partition}${scope.taskId ? `/${scope.taskId}` : ''}.` : 'Run created by Phase 7.2 SQLite-first runtime storage',
     data: {
       runtimeVersion: RUNTIME_VERSION,
       stateRef: '.sdd/runtime.sqlite:runs',
@@ -223,9 +217,9 @@ export function summarizeRunState(state: RunState): RunSummary {
     createdAt: state.createdAt,
     updatedAt: state.updatedAt,
     validationStatus: state.validation.status,
-    syncBackStatus: state.syncBack.status,
     taskIds: Object.keys(state.tasks).sort(),
-    artifactCount: state.artifacts.length
+    artifactCount: state.artifacts.length,
+    durationBreakdown: buildRunDurationBreakdown(state)
   };
 }
 
@@ -253,6 +247,7 @@ export function normalizeRunDocumentSnapshot(snapshot: unknown): RunDocumentSnap
     specContractHash: stringOrNull(snapshot.specContractHash),
     planContractHash: stringOrNull(snapshot.planContractHash),
     tasksContractHash: stringOrNull(snapshot.tasksContractHash),
+    taskContractHash: stringOrNull(snapshot.taskContractHash),
     planBasedOnSpecHash: stringOrNull(snapshot.planBasedOnSpecHash),
     tasksBasedOnPlanHash: stringOrNull(snapshot.tasksBasedOnPlanHash),
     planBasedOnSpecContractHash: stringOrNull(snapshot.planBasedOnSpecContractHash),
@@ -268,6 +263,7 @@ export function emptyRunDocumentSnapshot(): RunDocumentSnapshot {
     specContractHash: null,
     planContractHash: null,
     tasksContractHash: null,
+    taskContractHash: null,
     planBasedOnSpecHash: null,
     tasksBasedOnPlanHash: null,
     planBasedOnSpecContractHash: null,
@@ -307,9 +303,18 @@ function emptyRunLifecycleDecisionRecord(): RunStateLifecycleDecisionRecord {
   };
 }
 
-async function resolveCreateRunScope(projectRoot: string, branch: string, taskId: string): Promise<{ partition: string; rawBranch: string; taskId: string; affectedFiles: string[]; documentSnapshot: RunDocumentSnapshot }> {
+async function resolveCreateRunScope(projectRoot: string, branch: string, taskId: string | null): Promise<{ partition: string; rawBranch: string; taskId: string | null; affectedFiles: string[]; documentSnapshot: RunDocumentSnapshot }> {
   const context = await resolveSddContext(projectRoot, { branch, branchSource: 'cli_option' });
   const model = await parseSddBranch(projectRoot, context.partition);
+  if (!taskId) {
+    return {
+      partition: context.partition,
+      rawBranch: context.rawBranch,
+      taskId: null,
+      affectedFiles: [],
+      documentSnapshot: documentSnapshotFromModel(model)
+    };
+  }
   const task = inspectSddTask(model, taskId).task;
   if (!task) {
     throw new Error(`Cannot create scoped run: task ${taskId} was not found in specs/${context.partition}/tasks.md.`);
@@ -319,18 +324,23 @@ async function resolveCreateRunScope(projectRoot: string, branch: string, taskId
     rawBranch: context.rawBranch,
     taskId,
     affectedFiles: task.affectedFiles,
-    documentSnapshot: {
-      specHash: model.documents.specHash ?? null,
-      planHash: model.documents.planHash ?? null,
-      tasksHash: model.documents.tasksHash ?? null,
-      specContractHash: model.documents.specContractHash ?? null,
-      planContractHash: model.documents.planContractHash ?? null,
-      tasksContractHash: model.documents.tasksContractHash ?? null,
-      planBasedOnSpecHash: model.documents.planBasedOnSpecHash ?? null,
-      tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null,
-      planBasedOnSpecContractHash: model.documents.planBasedOnSpecContractHash ?? null,
-      tasksBasedOnPlanContractHash: model.documents.tasksBasedOnPlanContractHash ?? null
-    }
+    documentSnapshot: documentSnapshotFromModel(model, task)
+  };
+}
+
+function documentSnapshotFromModel(model: Awaited<ReturnType<typeof parseSddBranch>>, task: ReturnType<typeof inspectSddTask>['task'] = null): RunDocumentSnapshot {
+  return {
+    specHash: model.documents.specHash ?? null,
+    planHash: model.documents.planHash ?? null,
+    tasksHash: model.documents.tasksHash ?? null,
+    specContractHash: model.documents.specContractHash ?? null,
+    planContractHash: model.documents.planContractHash ?? null,
+    tasksContractHash: model.documents.tasksContractHash ?? null,
+    taskContractHash: task?.contractHash ?? null,
+    planBasedOnSpecHash: model.documents.planBasedOnSpecHash ?? null,
+    tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null,
+    planBasedOnSpecContractHash: model.documents.planBasedOnSpecContractHash ?? null,
+    tasksBasedOnPlanContractHash: model.documents.tasksBasedOnPlanContractHash ?? null
   };
 }
 

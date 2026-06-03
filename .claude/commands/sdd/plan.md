@@ -6,19 +6,20 @@ sdd_tool: claude-code
 sdd_artifact_kind: command
 sdd_artifact_id: sdd-plan
 sdd_source: sdd-agent-platform
-sdd_hash: sha256:b204f851fdbe2109fdaf0af619bc024ba118f83790bbaee58de8d06ce114ea4a
+sdd_hash: sha256:5027f281a286915077069306188a43a99c4d16d342082e700eaa681b6b3c8bac
 ---
 
-Refine the existing SDD plan document as a deliverable technical solution, not a lightweight approach summary. Include based_on_spec_hash from status so later spec-stage revisions can mark this plan stale. Agent visibility: scout/planner/spec-reviewer may participate; evidence lands in plan or review artifacts.
+Refine specs/<branch>/plan.md and .sdd/runs/<branch>/plan/*.md as agent-authored plan-stage evidence. Runtime close validates refs/contracts, computes hashes, and records handoff state into .sdd/runtime.sqlite; it must not create or modify Markdown.
 
 Run:
 
 ```bash
 sdd instructions plan --json
+sdd plan close --branch <branch> --json
 ```
 
-Then write or refine `specs/<branch>/plan.md` as the technical bridge from approved spec to task-ready execution. Include background, goals/non-goals, current state, target design, architecture/component impact, interaction/sequence design, state/data design, API/schema design, concurrency/transaction/consistency design, key decisions, alternatives, risk control, rollout/rollback, validation matrix, and task breakdown rationale.
+Then write or refine `specs/<branch>/plan.md` as the technical bridge from approved spec to task-ready execution. Have planner/reviewer/plan-manager author `.sdd/runs/<branch>/plan/*.md` evidence, including `plan-collaboration-contract-vN.md`, before close.
 
-Use PlantUML fences for diagrams when useful: component diagrams for impact surface, sequence/activity diagrams for workflows and concurrency, state diagrams for state-machine risk, and deployment/data diagrams when release or data topology matters. Apply risk-driven requirements before task writing: state-machine risk needs a state diagram; concurrency risk needs sequence/activity plus consistency design; database risk needs data/transaction/rollback design; api_schema risk needs interface/schema compatibility; security/sql risk needs explicit risk controls.
+Use PlantUML fences for diagrams when useful: component diagrams for impact surface, sequence/activity diagrams for workflows and concurrency, state diagrams for state-machine risk, and deployment/data diagrams when release or data topology matters. Stop before tasks when the technical solution is incomplete or has unresolved design gaps.
 
-Stop before creating tasks when the technical solution is incomplete or has unresolved design gaps.
+Do not let runtime author, repair, normalize, or migrate Markdown.

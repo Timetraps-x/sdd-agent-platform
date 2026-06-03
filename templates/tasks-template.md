@@ -72,9 +72,9 @@ allowed_agents:
   - reviewer
   - validator
 required_artifacts:
-  - artifacts/implement-T1.md
-  - artifacts/review-T1.md
-  - artifacts/validation-T1.md
+  - .sdd/runs/<branch>/do/implementation-vN.md
+  - .sdd/runs/<branch>/do/code-review-vN.md
+  - .sdd/runs/<branch>/test/validation-vN.md
 verification_availability:
   - unit:<command>
   - build:<command>
@@ -96,9 +96,9 @@ Forbidden scope:
 #### Definition of Done
 
 - Boundary respected.
-- Required artifacts created and validated when required by risk.
-- Review artifact is PASS or PASS_WITH_GAPS with explicit gap handling.
-- Validation artifact covers all acceptance refs.
+- Required stage evidence refs are authored when required by risk.
+- Review evidence is PASS or PASS_WITH_GAPS with explicit gap handling.
+- Validation evidence covers all acceptance refs.
 - Validation timing is explicit: `task_end` validates immediately; `batch_end` / `wave_end` groups implemented tasks before `/sdd:test`.
 - `requires_verify_before_next` is `true` for strict/high-risk tasks and `false` only when sequential accumulation is safe.
 - Validation commands pass or unavailable reason is explicit.
@@ -108,16 +108,16 @@ Forbidden scope:
 
 #### Evidence Expectations
 
-| Artifact | Expected Content |
+| Stage evidence | Expected Content |
 |---|---|
-| implement artifact | changed files, implementation notes, boundary evidence |
-| review artifact | correctness, risk review, missed cases |
-| validation artifact | command evidence, acceptance coverage |
+| do implementation evidence | changed files, implementation notes, boundary evidence |
+| do review evidence | correctness, risk review, missed cases |
+| test validation evidence | command evidence, acceptance coverage |
 | acceptance coverage | AC-by-AC verification result |
 
 #### Implementation Notes
 
-Reserved for approved implementation notes, decision-card notes, and artifact links; sync-back notes appear here only after explicit diagnostic/recovery apply.
+Reserved for approved implementation notes, decision-card notes, and accepted stage evidence links.
 
 ## 4. Dependency Notes
 

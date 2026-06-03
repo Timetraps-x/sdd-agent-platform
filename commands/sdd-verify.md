@@ -35,11 +35,11 @@ user request -> `sdd lifecycle decide` -> profile/checkpoint -> verify workflow
 - Re-run the gate when validation reveals unclear acceptance, missing evidence, or new risk tags.
 - Validation failure with non-obvious cause is an escalation trigger, not an automatic implementation loop.
 - If a run exists, record the decision with `sdd lifecycle decide --run <run_id>`.
-- Phase 1.9 implements local goal-level verification from existing run state/events/artifacts/task model; it does not invoke external agents or auto-fix failures.
+- Phase 1.9 implements local goal-level verification from existing runtime state/events/stage evidence/task model; it does not invoke external agents or auto-fix failures.
 
 ## Outputs
 
-- Validation artifact with `PASS`, `PASS_WITH_GAPS`, `FAIL`, or `BLOCKED`.
+- Diagnostic validation evidence with `PASS`, `PASS_WITH_GAPS`, `FAIL`, or `BLOCKED`.
 - Acceptance mapping and evidence summary.
 - Gap recommendations when validation cannot prove acceptance.
 
@@ -52,21 +52,21 @@ user request -> `sdd lifecycle decide` -> profile/checkpoint -> verify workflow
 ## Success criteria
 
 - Validation evidence is mapped to every task acceptance item.
-- Reviewer and validator artifacts use `sdd-result-v1` and match the requested task.
+- Reviewer and validator evidence refs match the requested task and accepted runtime selection.
 - Command execution declarations are summarized without becoming the only oracle.
-- Remaining gaps are explicit and enter sync-back proposal as blocked verification evidence.
+- Remaining gaps are explicit blocked verification evidence for the next runtime gate.
 
 ## CLI support
 
 ```text
-sdd verify task <task_id> [--branch <branch>] [--run <run_id>] [--review-artifact artifacts/path.md] [--validation-artifact artifacts/path.md]
+sdd verify task <task_id> [--branch <branch>] [--run <run_id>]
 ```
 
 Rules:
 
 - Reads `specs/<branch>/tasks.md` task acceptance and validation commands.
-- Uses supplied artifact paths or completed reviewer/validator artifacts discoverable from the latest eligible partition/task run; explicit `--run` is reserved for replay, CI, or old-run inspection.
-- Writes `artifacts/acceptance-coverage-<task_id>.md`.
-- Updates run `phase=verify`, validation status, events, and `artifacts/sync-back-proposal.md`.
-- Does not run build/test commands itself in Phase 1.9; command execution evidence must be present in validator artifact.
+- Uses completed reviewer/validator evidence discoverable from runtime-selected latest eligible partition/task state; explicit `--run` is reserved for low-level inspection.
+- Records acceptance coverage as diagnostic runtime evidence for the selected task/run.
+- Does not write a legacy proposal artifact; the active lifecycle proceeds through `test` -> `goal-verify` -> `ship`.
+- Does not run build/test commands itself in Phase 1.9; command execution evidence must be present in accepted validation evidence.
 - Does not modify `spec.md` / `plan.md` / `tasks.md`.

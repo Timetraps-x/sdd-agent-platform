@@ -22,7 +22,7 @@ test('workflow gate policy keeps hard blocks monotonic over advisor concerns', (
 
   assert.equal(decision.status, 'BLOCKED');
   assert.equal(decision.decidedBy, 'runtime_policy');
-  assert.deepEqual(decision.forbiddenNextActions, ['ship', 'sync-back-apply', 'mark-task-complete', 'stage-pass']);
+  assert.deepEqual(decision.forbiddenNextActions, ['ship', 'truth-alignment-approval', 'mark-task-complete', 'stage-pass']);
 });
 
 test('workflow gate policy requires a human for high-concern ship advisors', () => {
@@ -54,12 +54,14 @@ test('workflow gate policy escalates invalid advisors and warns on low confidenc
   assert.equal(lowConfidence.status, 'WARN');
   assert.equal(lowConfidence.advisorSummary.lowConfidenceCount, 1);
   assert.deepEqual(lowConfidence.allowedNextActions, ['inspect-evidence']);
-  assert.deepEqual(lowConfidence.forbiddenNextActions, ['ship', 'sync-back-apply', 'mark-task-complete', 'stage-pass']);
+  assert.deepEqual(lowConfidence.forbiddenNextActions, ['ship', 'truth-alignment-approval', 'mark-task-complete', 'stage-pass']);
 });
 
-test('workflow gate policy hashes stable gate inputs and carries evidence refs', () => {
+test('workflow gate policy hashes selected evidence and carries gate binding', () => {
+  const selectedPayload = selectedEvidencePayload('artifacts/validation-T1.md', 'digest-validation');
   const decision = synthesizeWorkflowGateDecision(packet({
     canonicalEvidenceRefs: ['artifacts/validation-T1.md'],
+    selectedEvidence: { source: 'candidate_payloads', evidenceSet: null, pointer: null, payloads: [selectedPayload] },
     fanInEvidenceSets: [{
       contract: STAGE_TEAM_RUNTIME_CONTRACT_VERSION,
       fanInId: 'fanin-001',
@@ -72,7 +74,7 @@ test('workflow gate policy hashes stable gate inputs and carries evidence refs',
       proposalRefs: [],
       advisorAssessmentIds: [],
       evidenceRefs: ['artifacts/review-T1.md'],
-      canonicalEvidenceRefs: ['artifacts/validation-T1.md'],
+      canonicalEvidenceRefs: ['artifacts/review-T1.md'],
       gateInputOnly: true,
       createdAt: generatedAt,
       payload: {}
@@ -81,8 +83,25 @@ test('workflow gate policy hashes stable gate inputs and carries evidence refs',
 
   assert.match(decision.decisionId, /^gate-[a-f0-9]{16}$/);
   assert.equal(decision.status, 'PASS');
-  assert.deepEqual(decision.evidenceRefs, ['artifacts/review-T1.md', 'artifacts/validation-T1.md']);
-  assert.deepEqual(decision.payload, { contract: WORKFLOW_GATE_RUNTIME_CONTRACT_VERSION, packetId: 'packet-001', workflowScope: { waveRunId: null, taskIds: ['T1'], runIds: ['run-001'], evidenceRefs: [] } });
+  assert.deepEqual(decision.evidenceRefs, ['artifacts/validation-T1.md']);
+  assert.deepEqual(decision.payload, {
+    contract: WORKFLOW_GATE_RUNTIME_CONTRACT_VERSION,
+    packetId: 'packet-001',
+    workflowScope: { waveRunId: null, taskIds: ['T1'], runIds: ['run-001'], evidenceRefs: [] },
+    evidenceBinding: {
+      contract: 'sdd-gate-evidence-binding-v1',
+      branch: 'feature',
+      gate: 'ship',
+      selectionPointerRef: null,
+      acceptedEvidenceSetRef: null,
+      source: 'candidate_payloads',
+      selectedRefs: [{ payloadId: selectedPayload.payloadId, logicalRef: selectedPayload.logicalRef, digest: selectedPayload.digest, status: selectedPayload.status }],
+      blockedRefs: [],
+      selectionReasons: [],
+      decision: 'pass',
+      reasons: []
+    }
+  });
 });
 
 function packet(overrides: Partial<WorkflowGateEvidencePacket> = {}): WorkflowGateEvidencePacket {
@@ -101,15 +120,33 @@ function packet(overrides: Partial<WorkflowGateEvidencePacket> = {}): WorkflowGa
     durableGaps: [],
     dependencyBlockers: [],
     affectedFileConflicts: [],
-    syncBackDecision: null,
-    syncBackDecisions: [],
     fanInEvidenceSets: [],
     advisorAssessments: [],
+    selectedEvidence: { source: 'none', evidenceSet: null, pointer: null, payloads: [] },
     canonicalEvidenceRefs: [],
     requiredArtifactRefs: [],
     artifactPayloadHealth: [],
     hardChecks: [],
     ...overrides
+  };
+}
+
+function selectedEvidencePayload(logicalRef: string, digest: string): WorkflowGateEvidencePacket['selectedEvidence']['payloads'][number] {
+  return {
+    payloadId: `payload-${digest}`,
+    runId: 'run-001',
+    sourceRunId: 'run-001',
+    branchSlug: 'feature',
+    taskId: 'T1',
+    logicalRef,
+    physicalPayloadPath: logicalRef,
+    artifactRole: 'validation',
+    digest,
+    sequence: 1,
+    status: 'active',
+    supersedes: null,
+    createdAt: generatedAt,
+    payload: {}
   };
 }
 

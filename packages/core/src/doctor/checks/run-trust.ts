@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { SDD_EVIDENCE_CONTRACT } from '../../contracts.js';
 import { messageFromError } from '../../contracts/issues.js';
 import { containsTemplatePlaceholder, validateArtifactTrust, type EvidenceClaim } from '../../artifacts/sdd-evidence.js';
@@ -14,23 +13,6 @@ export async function inspectRunTrustEvidence(projectRoot: string, state: RunSta
   const materials = ledgerMaterialRefs(invocationLedger);
   let inspectedTrustArtifacts = 0;
 
-  if (state.syncBack.status !== 'not_created') {
-    if (!state.syncBack.proposalPath) {
-      checks.push({ level: 'FAIL', check: 'sync_back_monotonicity', message: `${runId}: sync-back status is ${state.syncBack.status} but proposalPath is missing.`, action: 'Keep sync-back transitions monotonic and preserve the proposal path from verify/apply.' });
-    } else if (!state.syncBack.proposalDigest) {
-      checks.push({ level: 'WARN', check: 'sync_back_proposal_digest', message: `${runId}: sync-back proposal ${state.syncBack.proposalPath} has no recorded digest.`, action: 'Re-run verify with the Phase 6.9 runtime so inspect/apply can detect proposal drift.' });
-    } else {
-      try {
-        const proposal = await readArtifact(projectRoot, runId, toArtifactRootRelativePath(state.syncBack.proposalPath));
-        const digest = hashDocumentContent(proposal);
-        if (digest !== state.syncBack.proposalDigest) {
-          checks.push({ level: 'FAIL', check: 'sync_back_proposal_digest', message: `${runId}: sync-back proposal ${state.syncBack.proposalPath} digest changed from ${state.syncBack.proposalDigest} to ${digest}.`, action: 'Restore the verified proposal or re-run verify before sync-back apply.' });
-        }
-      } catch (error) {
-        checks.push({ level: 'FAIL', check: 'sync_back_proposal_digest', message: `${runId}: cannot read sync-back proposal ${state.syncBack.proposalPath}: ${messageFromError(error)}`, action: 'Restore the proposal artifact before sync-back inspect/apply.' });
-      }
-    }
-  }
 
   for (const [taskId, taskState] of Object.entries(state.tasks)) {
     for (const coverage of acceptanceCoverageEntries(taskState)) {
@@ -119,9 +101,6 @@ function claimMaterialRefs(claim: EvidenceClaim): string[] {
   return refs;
 }
 
-function hashDocumentContent(raw: string): string {
-  return createHash('sha256').update(raw.replace(/\r\n/g, '\n'), 'utf8').digest('hex');
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

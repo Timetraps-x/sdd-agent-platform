@@ -4,7 +4,7 @@ import { WORK_UNIT_CONTRACT_VERSION } from '../contracts.js';
 export type WorkUnitType = 'main-agent' | 'co-main-agent' | 'subagent';
 export type WorkUnitStatus = 'pending' | 'running' | 'completed' | 'blocked' | 'failed' | 'cancelled';
 export type WorkUnitAuthority = 'stage-owner' | 'stage-contributor' | 'non-authoritative';
-export type WorkUnitRequiredBefore = 'stage-output' | 'handoff' | 'sync-back' | 'ship' | 'never';
+export type WorkUnitRequiredBefore = 'stage-output' | 'handoff' | 'ship' | 'never';
 
 export interface WorkUnit {
   contract: typeof WORK_UNIT_CONTRACT_VERSION;

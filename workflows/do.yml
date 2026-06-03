@@ -14,15 +14,13 @@ inputs:
     - specs/<branch>/plan.md
     - specs/<branch>/tasks.md
     - selected_task
-    - schemas/contracts/sdd-result-contract.md
-    - templates/sync-back-proposal-template.md
+    - StageCollaborationContract refs under .sdd/runs/<branch>/do/*.md
 outputs:
   artifacts:
-    - artifacts/implement-<task>.md
-    - artifacts/review-<task>.md
-    - artifacts/debug-<task>.md
-    - artifacts/validation-<task>.md
-    - sync-back-proposal-input
+    - .sdd/runs/<branch>/do/implementation-vN.md
+    - .sdd/runs/<branch>/do/code-review-vN.md
+    - .sdd/runs/<branch>/do/debug-vN.md
+    - .sdd/runs/<branch>/do/do-manager-vN.md
 phase_gates:
   entry:
     requires:
@@ -37,7 +35,7 @@ phase_gates:
       - implementation evidence
       - review decision
       - validation or validation gap
-      - sync-back proposal readiness
+      - do-manager closure request over accepted implementation/review evidence
     checkpoint_required: true
 execution_boundaries:
   write_mode: foreground_only

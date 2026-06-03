@@ -8,6 +8,8 @@ import { initProject } from '../config/init-project.js';
 import { readRunState } from '../run-state/run-state.js';
 import { listRuntimeProjections } from '../storage/runtime-store.js';
 import { validTaskMarkdown, writeBranchDocs } from '../test-support/fixtures.js';
+import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '../risk.js';
+import { parseSddBranch } from '../sdd-docs/task-parser.js';
 import { runForegroundSubagents } from './foreground-subagents.js';
 
 const hostCommand = [
@@ -20,11 +22,17 @@ const hostCommand = [
   "process.stdout.write(result + evidence);"
 ].join('\n');
 
-test('runForegroundSubagents collects all foreground subagent artifacts without lifecycle authority', async () => {
+async function seedLifecycleRiskDecision(root: string, branch: string): Promise<void> {
+  const model = await parseSddBranch(root, branch);
+  await recordLifecycleRiskDecisionProjection(root, evaluateLifecycleRiskDecisionForModel(branch, model));
+}
+
+test('runForegroundSubagents collects non-authoritative foreground artifacts after lifecycle decision', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-foreground-subagents-'));
   try {
     await initProject(root);
     await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []).replace('packages/core/src/index.ts', 'docs/t1.md'));
+    await seedLifecycleRiskDecision(root, 'feature');
 
     const result = await runForegroundSubagents(root, {
       branch: 'feature',
@@ -35,7 +43,7 @@ test('runForegroundSubagents collects all foreground subagent artifacts without 
 
     assert.equal(result.status, 'completed');
     assert.deepEqual(result.agents.map((agent) => `${agent.agent}:${agent.status}`), ['reviewer:completed', 'validator:completed']);
-    assert.equal(result.agents.every((agent) => agent.artifactPath?.startsWith('artifacts/')), true);
+    assert.equal(result.agents.every((agent) => agent.artifactPath?.startsWith('.sdd/runs/feature/do/')), true);
     assert.equal(result.agents.every((agent) => agent.ingestion?.status === 'accepted'), true);
 
     const state = await readRunState(root, result.runId);
@@ -74,6 +82,7 @@ test('runForegroundSubagents blocks before host invocation when dependencies are
   try {
     await initProject(root);
     await writeBranchDocs(root, 'feature', `# Tasks\n\n${validTaskMarkdown('DEP1', [])}\n${validTaskMarkdown('DEP2', ['DEP1']).replace('packages/core/src/index.ts', 'docs/dep2.md')}`);
+    await seedLifecycleRiskDecision(root, 'feature');
 
     const result = await runForegroundSubagents(root, {
       branch: 'feature',

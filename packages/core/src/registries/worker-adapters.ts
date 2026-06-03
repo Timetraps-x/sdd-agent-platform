@@ -62,15 +62,15 @@ const BUILT_IN_WORKER_ADAPTER_CONTRACTS: WorkerAdapterContract[] = [
       stateMachineVersion: DELEGATION_STATE_MACHINE_VERSION
     },
     output: {
-      artifactReference: 'artifacts/<agent>-<task_id>.md',
+      artifactReference: '.sdd/runs/<branch>/<stage>/<agent>-<task_id>.md',
       terminalStatus: ['COMPLETED', 'FAILED', 'TIMED_OUT', 'CANCELLED'],
       exitStatuses: ['completed', 'failed', 'timed_out', 'cancelled', 'blocked'],
       requiredEvents: ['delegation_started', 'delegation_completed', 'delegation_failed', 'delegation_timeout', 'delegation_cancelled']
     },
     sideEffect: 'command_execution',
-    permissionPrompt: 'Run a Claude Code/subagent task for one queued delegation and persist only declared run events/artifact references.',
-    requiredEvidence: ['queue item id', 'delegation state transition event', 'sdd-result artifact reference'],
-    forbiddenUses: ['bypass Claude Code permission prompts', 'execute undeclared wave scheduling', 'write outside .sdd/runs or declared artifacts', 'reopen terminal delegation ids']
+    permissionPrompt: 'Run a Claude Code/subagent task for one queued delegation and persist only declared run events/stage evidence references.',
+    requiredEvidence: ['queue item id', 'delegation state transition event', 'stage evidence reference'],
+    forbiddenUses: ['bypass Claude Code permission prompts', 'execute undeclared wave scheduling', 'write outside declared .sdd/runs/<branch>/<stage> evidence or approved task scope', 'reopen terminal delegation ids']
   },
   {
     id: 'manual-handoff-worker',
@@ -87,15 +87,15 @@ const BUILT_IN_WORKER_ADAPTER_CONTRACTS: WorkerAdapterContract[] = [
       stateMachineVersion: DELEGATION_STATE_MACHINE_VERSION
     },
     output: {
-      artifactReference: 'artifacts/<agent>-<task_id>.md',
+      artifactReference: '.sdd/runs/<branch>/<stage>/<agent>-<task_id>.md',
       terminalStatus: ['COMPLETED', 'FAILED', 'CANCELLED'],
       exitStatuses: ['completed', 'failed', 'cancelled', 'blocked'],
       requiredEvents: ['delegation_started', 'delegation_completed', 'delegation_failed', 'delegation_cancelled']
     },
     sideEffect: 'read_only',
     permissionPrompt: 'Prepare a manual delegation handoff without starting a background process.',
-    requiredEvidence: ['queue item id', 'manual handoff instructions', 'expected artifact reference'],
-    forbiddenUses: ['start background worker', 'claim queue item', 'mark delegation completed without artifact evidence']
+    requiredEvidence: ['queue item id', 'manual handoff instructions', 'expected stage evidence reference'],
+    forbiddenUses: ['start background worker', 'claim queue item', 'mark delegation completed without stage evidence']
   },
   {
     id: 'sdd-cli-task-worker',
@@ -112,15 +112,15 @@ const BUILT_IN_WORKER_ADAPTER_CONTRACTS: WorkerAdapterContract[] = [
       stateMachineVersion: DELEGATION_STATE_MACHINE_VERSION
     },
     output: {
-      artifactReference: 'artifacts/<agent>-<task_id>.md',
+      artifactReference: '.sdd/runs/<branch>/<stage>/<agent>-<task_id>.md',
       terminalStatus: ['COMPLETED', 'FAILED', 'TIMED_OUT', 'CANCELLED'],
       exitStatuses: ['completed', 'failed', 'timed_out', 'cancelled', 'blocked'],
       requiredEvents: ['delegation_started', 'delegation_completed', 'delegation_failed', 'delegation_timeout', 'delegation_cancelled']
     },
     sideEffect: 'local_write',
-    permissionPrompt: 'Run a bounded SDD CLI task adapter and write only declared artifact/run evidence.',
-    requiredEvidence: ['queue item id', 'command output', 'sdd-result artifact reference'],
-    forbiddenUses: ['unapproved complex sync-back apply', 'dynamic plugin execution', 'background wave execution', 'write undeclared artifacts']
+    permissionPrompt: 'Run a bounded SDD CLI task adapter and write only declared stage evidence/runtime metadata.',
+    requiredEvidence: ['queue item id', 'command output', 'sdd-result stage evidence reference'],
+    forbiddenUses: ['unapproved truth-alignment approval', 'dynamic plugin execution', 'background wave execution', 'write undeclared stage evidence']
   }
 ];
 

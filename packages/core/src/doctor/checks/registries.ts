@@ -12,7 +12,6 @@ import type { DoctorCheck } from '../model.js';
 const BASELINE_GOVERNANCE_POLICY_OPERATIONS: GovernancePolicyOperation[] = [
   'background_executor',
   'wave_executor',
-  'sync_back_apply',
   'destructive_git',
   'external_interaction',
   'cleanup'

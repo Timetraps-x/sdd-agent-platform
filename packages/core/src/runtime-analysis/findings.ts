@@ -5,10 +5,8 @@ import type {
   RuntimeAnalysisReport,
   RuntimeAnalysisReportInput,
   RuntimeAnalysisRunInspectionLike,
-  RuntimeAnalysisStatus,
-  RuntimeAnalysisSyncBackLike
+  RuntimeAnalysisStatus
 } from './model.js';
-
 export function createRuntimeAnalysisReport(input: RuntimeAnalysisReportInput): RuntimeAnalysisReport {
   const findings = buildRuntimeAnalysisFindings(input);
   return {
@@ -30,7 +28,6 @@ export function createRuntimeAnalysisReport(input: RuntimeAnalysisReportInput): 
     runInspection: input.runInspection,
     evidenceSummary: input.evidenceSummary,
     contextPackage: input.contextPackage,
-    syncBack: input.syncBack,
     findings
   };
 }
@@ -76,7 +73,7 @@ export function buildRuntimeAnalysisFindings(input: RuntimeAnalysisReportInput):
       category: 'run',
       source: input.status.latestRun?.runId ?? 'latest-run',
       message: reason,
-      action: input.status.latestRun?.currentTask ? `sdd test task ${input.status.latestRun.currentTask} --branch ${input.branch}` : undefined,
+      action: input.status.latestRun?.currentTask ? `sdd test task-${input.status.latestRun.currentTask} --branch ${input.branch}` : undefined,
       runId: input.status.latestRun?.runId ?? undefined,
       taskId: input.status.latestRun?.currentTask ?? undefined
     });
@@ -173,9 +170,6 @@ export function buildRuntimeAnalysisFindings(input: RuntimeAnalysisReportInput):
       });
     }
   }
-  if (input.syncBack) {
-    addSyncBackFindings(input.syncBack, add);
-  }
   for (const issue of input.inputIssues) {
     add({
       severity: 'warning',
@@ -209,18 +203,7 @@ function addRunInspectionFindings(run: RuntimeAnalysisRunInspectionLike, add: (f
       category: 'run',
       source: `${run.summary.runId}:validation`,
       message: `Run validation status is ${run.validation.status}.`,
-      action: run.summary.currentTask ? `sdd test task ${run.summary.currentTask} --branch ${run.summary.partition ?? run.summary.gitBranch ?? 'master'}` : undefined,
-      runId: run.summary.runId,
-      taskId: run.summary.currentTask ?? undefined
-    });
-  }
-  if (run.syncBack.status === 'proposed') {
-    add({
-      severity: 'warning',
-      category: 'sync_back',
-      source: `${run.summary.runId}:sync_back`,
-      message: 'Run has an unapplied sync-back proposal.',
-      action: run.summary.currentTask ? `sdd sync-back inspect --branch ${run.summary.partition ?? run.summary.gitBranch ?? 'master'} --task ${run.summary.currentTask}` : undefined,
+      action: run.summary.currentTask ? `sdd test task-${run.summary.currentTask} --branch ${run.summary.partition ?? run.summary.gitBranch ?? 'master'}` : undefined,
       runId: run.summary.runId,
       taskId: run.summary.currentTask ?? undefined
     });
@@ -233,7 +216,7 @@ function addEvidenceSummaryFindings(summary: RuntimeAnalysisEvidenceSummaryLike,
     category: 'evidence',
     source: `evidence:${summary.runId}`,
     message: 'Evidence summary is derived guidance only and cannot satisfy PASS evidence.',
-    action: summary.taskId ? `sdd test task ${summary.taskId}` : undefined,
+    action: summary.taskId ? `sdd test task-${summary.taskId}` : undefined,
     runId: summary.runId,
     taskId: summary.taskId ?? undefined
   });
@@ -243,7 +226,7 @@ function addEvidenceSummaryFindings(summary: RuntimeAnalysisEvidenceSummaryLike,
       category: 'evidence',
       source: `evidence:${summary.runId}`,
       message: `Evidence projection has pass=${summary.passCount}, blocked=${summary.blockedCount}, fail=${summary.failCount}.`,
-      action: summary.taskId ? `sdd test task ${summary.taskId}` : undefined,
+      action: summary.taskId ? `sdd test task-${summary.taskId}` : undefined,
       runId: summary.runId,
       taskId: summary.taskId ?? undefined
     });
@@ -254,36 +237,13 @@ function addEvidenceSummaryFindings(summary: RuntimeAnalysisEvidenceSummaryLike,
       category: 'evidence',
       source: `evidence:${summary.runId}`,
       message: `Evidence quality issues: ${summary.issueCodes.join(', ')}.`,
-      action: summary.taskId ? `sdd artifact validate ${summary.runId} <artifact> --task ${summary.taskId} --agent <agent>` : undefined,
+      action: summary.taskId ? `sdd test task-${summary.taskId}` : 'sdd status --compact-json',
       runId: summary.runId,
       taskId: summary.taskId ?? undefined
     });
   }
 }
 
-function addSyncBackFindings(syncBack: RuntimeAnalysisSyncBackLike, add: (finding: RuntimeAnalysisFinding) => void): void {
-  if (syncBack.status === 'ready') {
-    add({
-      severity: 'warning',
-      category: 'sync_back',
-      source: syncBack.targetTasksPath,
-      message: `Sync-back is ready for ${syncBack.taskId ?? 'unknown task'} but not applied.`,
-      action: `sdd sync-back apply ${syncBack.runId} --branch ${syncBack.branch} --task ${syncBack.taskId ?? '<task_id>'}${syncBack.applyPolicy.requiresApproval ? ' --approved' : ''}`,
-      runId: syncBack.runId,
-      taskId: syncBack.taskId ?? undefined
-    });
-  } else if (syncBack.status === 'blocked') {
-    add({
-      severity: 'blocking',
-      category: 'sync_back',
-      source: syncBack.targetTasksPath,
-      message: `Sync-back is blocked: ${syncBack.reasons.join('; ')}`,
-      action: `sdd sync-back inspect ${syncBack.runId} --branch ${syncBack.branch} --task ${syncBack.taskId ?? '<task_id>'}`,
-      runId: syncBack.runId,
-      taskId: syncBack.taskId ?? undefined
-    });
-  }
-}
 
 export function summarizeRuntimeAnalysisStatus(findings: RuntimeAnalysisFinding[]): RuntimeAnalysisStatus {
   if (findings.some((finding) => finding.severity === 'blocking')) {

@@ -6,7 +6,7 @@ import type { SubagentDispatch, SubagentResult } from '../subagents/contracts.js
 import type { WorkUnit } from '../work-units/contracts.js';
 
 export type OrchestrationGateStatus = 'PASS' | 'WARN' | 'BLOCKED';
-export type OrchestrationGateTarget = 'route' | 'execution' | 'handoff' | 'sync-back' | 'ship' | 'test';
+export type OrchestrationGateTarget = 'route' | 'execution' | 'handoff' | 'ship' | 'test';
 
 export interface OrchestrationGate {
   status: OrchestrationGateStatus;

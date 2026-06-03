@@ -1,6 +1,8 @@
 import { branchToSafePartition } from '../path-safety.js';
-import { listRuntimeAcceptanceEvidenceMaps, listRuntimeAgentExecutions, listRuntimeArtifactPayloads, listRuntimeDurableGaps, listRuntimeFanInEvidenceSets, listRuntimeLlmAdvisorAssessments, listRuntimeStageRoleResults, listRuntimeStageTeamSessions, listRuntimeSyncBackDecisions, listRuntimeTeamSessions, listRuntimeTestRuns, listRuntimeValidationEnvironmentSessions, listRuntimeValidationWaveRuns, listRuntimeWorkflowGateDecisions, listRuntimeWorkerRuntimes } from '../storage/runtime-store.js';
-import type { RuntimeAcceptanceEvidenceMapRecord, RuntimeArtifactPayloadRecord, RuntimeDurableGapRecord, RuntimeSyncBackDecisionRecord, RuntimeTestRunRecord, RuntimeValidationEnvironmentSessionRecord, RuntimeValidationWaveRunRecord } from '../storage/runtime-store.js';
+import { isBranchStageEvidenceRef, toBranchStageEvidenceRef } from '../runtime-paths.js';
+import { listRuntimeAcceptanceEvidenceMaps, listRuntimeAgentExecutions, listRuntimeArtifactPayloads, listRuntimeDurableGaps, listRuntimeFanInEvidenceSets, listRuntimeLlmAdvisorAssessments, listRuntimeStageRoleResults, listRuntimeStageTeamSessions, listRuntimeTeamSessions, listRuntimeTestRuns, listRuntimeValidationEnvironmentSessions, listRuntimeValidationWaveRuns, listRuntimeWorkflowGateDecisions, listRuntimeWorkerRuntimes } from '../storage/runtime-store.js';
+import type { RuntimeAcceptanceEvidenceMapRecord, RuntimeArtifactPayloadRecord, RuntimeDurableGapRecord, RuntimeTestRunRecord, RuntimeValidationEnvironmentSessionRecord, RuntimeValidationWaveRunRecord } from '../storage/runtime-store.js';
+import type { SddStage } from '../contracts.js';
 import type { AgentExecutionRecord, TeamSessionRecord } from '../router/agent-runtime.js';
 import type { ResidentWorkerRuntimeRecord } from '../execution/resident-worker.js';
 import type { FanInEvidenceSetRecord, LlmAdvisorAssessmentRecord, StageRoleResultRecord, StageTeamSessionRecord } from '../execution/stage-team-runtime.js';
@@ -15,8 +17,12 @@ export const TASK_EVIDENCE_VIEW_CONTRACT_VERSION = 'phase-8.12-task-evidence-vie
 export interface TaskEvidencePayloadGroups {
   active: RuntimeArtifactPayloadRecord[];
   candidate: RuntimeArtifactPayloadRecord[];
+  partial: RuntimeArtifactPayloadRecord[];
+  active_attempt: RuntimeArtifactPayloadRecord[];
   rejected: RuntimeArtifactPayloadRecord[];
   superseded: RuntimeArtifactPayloadRecord[];
+  quarantined: RuntimeArtifactPayloadRecord[];
+  stale: RuntimeArtifactPayloadRecord[];
   all: RuntimeArtifactPayloadRecord[];
 }
 
@@ -59,7 +65,6 @@ export interface TaskEvidenceView {
   compatibility: LatestEligibleRunCandidate['compatibility'] | null;
   payloads: TaskEvidencePayloadGroups;
   validation: TaskEvidenceValidationView;
-  syncBackDecision: RuntimeSyncBackDecisionRecord | null;
   runtimeActivity: TaskEvidenceRuntimeActivity;
   gaps: SddTaskGap[];
   durableGaps: RuntimeDurableGapRecord[];
@@ -73,11 +78,10 @@ export async function readTaskEvidenceView(projectRoot: string, input: { branch?
   const selectedRunState = selection.selected?.runId === workflow.latestRunState?.runId ? workflow.latestRunState : null;
   const runIds = uniqueRunIds(selection);
   const payloads = await readTaskPayloads(projectRoot, workflow.branch, input.taskId, runIds);
-  const [testRuns, validationWaveEvidence, syncBackDecision, runtimeActivity, durableGaps, stageTeam, workflowGate] = selection.selected
+  const [testRuns, validationWaveEvidence, runtimeActivity, durableGaps, stageTeam, workflowGate] = selection.selected
     ? await Promise.all([
       listRuntimeTestRuns(projectRoot, selection.selected.runId),
       readValidationWaveEvidence(projectRoot, workflow.branch, input.taskId, selection.selected.runId),
-      latestSyncBackDecision(projectRoot, selection.selected.runId),
       readRuntimeActivity(projectRoot, selection.selected.runId),
       listRuntimeDurableGaps(projectRoot, { partition: workflow.branch, taskId: input.taskId, status: 'open_terminal' }),
       readStageTeamEvidence(projectRoot, workflow.branch, input.taskId, selection.selected.runId),
@@ -86,7 +90,6 @@ export async function readTaskEvidenceView(projectRoot: string, input: { branch?
     : await Promise.all([
       Promise.resolve([]),
       readValidationWaveEvidence(projectRoot, workflow.branch, input.taskId, null),
-      Promise.resolve(null),
       Promise.resolve(emptyRuntimeActivity()),
       listRuntimeDurableGaps(projectRoot, { partition: workflow.branch, taskId: input.taskId, status: 'open_terminal' }),
       readStageTeamEvidence(projectRoot, workflow.branch, input.taskId, null),
@@ -113,7 +116,6 @@ export async function readTaskEvidenceView(projectRoot: string, input: { branch?
       environmentSessions,
       acceptanceEvidenceMaps
     },
-    syncBackDecision,
     runtimeActivity,
     gaps: [...workflow.visibleGaps.filter((gap) => gap.taskId === input.taskId || gap.taskId === null), ...runtimeTaskGaps(selectedRunState?.tasks[input.taskId])],
     durableGaps,
@@ -134,13 +136,61 @@ async function readTaskPayloads(projectRoot: string, branch: string, taskId: str
   const payloads = runIds.length > 0
     ? (await Promise.all(runIds.map((runId) => listRuntimeArtifactPayloads(projectRoot, { runId, taskId })))).flat()
     : await listRuntimeArtifactPayloads(projectRoot, { branchSlug: branchToSafePartition(branch), taskId });
+  const normalizedPayloads = payloads.map((payload) => normalizeTaskEvidencePayload(branch, payload));
   return {
-    active: payloads.filter((payload) => payload.status === 'active'),
-    candidate: payloads.filter((payload) => payload.status === 'candidate'),
-    rejected: payloads.filter((payload) => payload.status === 'rejected'),
-    superseded: payloads.filter((payload) => payload.status === 'superseded'),
-    all: payloads
+    active: normalizedPayloads.filter((payload) => payload.status === 'active'),
+    candidate: normalizedPayloads.filter((payload) => payload.status === 'candidate'),
+    partial: normalizedPayloads.filter((payload) => payload.status === 'partial'),
+    active_attempt: normalizedPayloads.filter((payload) => payload.status === 'active_attempt'),
+    rejected: normalizedPayloads.filter((payload) => payload.status === 'rejected'),
+    superseded: normalizedPayloads.filter((payload) => payload.status === 'superseded'),
+    quarantined: normalizedPayloads.filter((payload) => payload.status === 'quarantined'),
+    stale: normalizedPayloads.filter((payload) => payload.status === 'stale'),
+    all: normalizedPayloads
   };
+}
+
+function normalizeTaskEvidencePayload(branch: string, payload: RuntimeArtifactPayloadRecord): RuntimeArtifactPayloadRecord {
+  const fileName = payload.logicalRef.replace(/\\/g, '/').split('/').filter(Boolean).pop();
+  if (!fileName) {
+    return payload;
+  }
+  const logicalRef = isBranchStageEvidenceRef(payload.logicalRef)
+    ? payload.logicalRef
+    : toBranchStageEvidenceRef(branch, stageForPayload(payload, fileName), fileName);
+  const physicalPayloadPath = payload.physicalPayloadPath.replace(/\\/g, '/').replace(/^artifacts\//, '');
+  return {
+    ...payload,
+    logicalRef,
+    physicalPayloadPath,
+    payload: normalizeTaskEvidencePayloadMetadata(payload.payload, logicalRef, physicalPayloadPath)
+  };
+}
+
+function normalizeTaskEvidencePayloadMetadata(value: unknown, logicalRef: string, physicalPayloadPath: string): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  return {
+    ...value,
+    logicalRef,
+    artifactPath: logicalRef,
+    physicalPayloadPath
+  };
+}
+
+function stageForPayload(payload: RuntimeArtifactPayloadRecord, fileName: string): SddStage {
+  const role = payload.artifactRole.toLowerCase();
+  if (role.includes('goal') || fileName.startsWith('acceptance-coverage-')) {
+    return 'goal-verify';
+  }
+  if (role.includes('validation') || fileName.startsWith('validation-') || fileName.startsWith('test-validation-')) {
+    return 'test';
+  }
+  if (role.includes('ship') || fileName.startsWith('ship-') || fileName.startsWith('release-')) {
+    return 'ship';
+  }
+  return 'do';
 }
 
 async function readValidationWaveEvidence(projectRoot: string, partition: string, taskId: string, runId: string | null): Promise<[RuntimeValidationWaveRunRecord[], RuntimeValidationEnvironmentSessionRecord[], RuntimeAcceptanceEvidenceMapRecord[]]> {
@@ -154,10 +204,6 @@ async function readValidationWaveEvidence(projectRoot: string, partition: string
   return [validationWaves, environmentSessions, acceptanceEvidenceMaps];
 }
 
-async function latestSyncBackDecision(projectRoot: string, runId: string): Promise<RuntimeSyncBackDecisionRecord | null> {
-  const decisions = await listRuntimeSyncBackDecisions(projectRoot, runId);
-  return decisions[0] ?? null;
-}
 
 async function readRuntimeActivity(projectRoot: string, runId: string): Promise<TaskEvidenceRuntimeActivity> {
   const [agentExecutions, teamSessions, workerRuntimes] = await Promise.all([

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 
 import { SDD_RESULT_CONTRACT, SDD_RESULT_VERSION } from '../contracts.js';
 import { writeArtifact } from '../run-state/artifacts.js';
+import { toEvidencePayloadFileName } from '../runtime-paths.js';
 
 export interface HostInvocationCommandOptions {
   command?: string;
@@ -41,7 +42,7 @@ export async function invokeClaudeCodeSubagentHost(input: HostInvocationInput): 
   const args = resolveHostArgs(input.commandOptions?.args, prompt);
   const processResult = await runHostProcess(command, args, input.projectRoot, input.timeoutSeconds ?? 900);
   const artifactContent = buildHostArtifactContent(input, processResult.stdout, processResult.stderr, processResult.exitCode, processResult.signal, processResult.timedOut);
-  const written = await writeArtifact(input.projectRoot, input.runId, toArtifactRootRelativePath(input.expectedArtifact), artifactContent);
+  await writeArtifact(input.projectRoot, input.runId, toEvidencePayloadFileName(input.expectedArtifact), artifactContent);
 
   return {
     command,
@@ -49,7 +50,7 @@ export async function invokeClaudeCodeSubagentHost(input: HostInvocationInput): 
     exitCode: processResult.exitCode,
     signal: processResult.signal,
     timedOut: processResult.timedOut,
-    artifactPath: written.runRelativePath,
+    artifactPath: input.expectedArtifact,
     stdoutBytes: Buffer.byteLength(processResult.stdout, 'utf8'),
     stderrBytes: Buffer.byteLength(processResult.stderr, 'utf8')
   };
@@ -68,8 +69,8 @@ Expected result artifact: ${input.expectedArtifact}
 
 Rules:
 - Work only on this one delegation.
-- Do not run sync-back, ship, or workflow transition commands.
-- Do not claim approval, sync-back readiness, ship readiness, lifecycle completion, or authoritative PASS unless backed by valid evidence policy.
+- Do not run ship or workflow transition commands.
+- Do not claim approval, truth-alignment readiness, ship readiness, lifecycle completion, or authoritative PASS unless backed by valid evidence policy.
 - Treat your summary as non-authoritative guidance for the parent main agent.
 - Do not bypass Claude Code permission prompts.
 - Never create, edit, delete, move, or rewrite production/source files.

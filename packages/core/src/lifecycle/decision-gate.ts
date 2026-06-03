@@ -322,7 +322,7 @@ function requiredStagesForProfile(profile: LifecycleProfile): string[] {
     return ['intent-or-mini-spec', 'task-boundary', 'implement', 'validation'];
   }
   if (profile === 'full') {
-    return ['spec', 'plan', 'tasks', 'do', 'verify', 'sync-back-proposal'];
+    return ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'ship'];
   }
   return ['research', 'options', 'decision', 'architecture-artifact', 'implementation-spec'];
 }

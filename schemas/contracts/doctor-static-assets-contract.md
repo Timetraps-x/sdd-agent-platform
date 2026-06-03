@@ -40,7 +40,6 @@ checks:
     - templates/plan-template.md
     - templates/tasks-template.md
     - templates/project-template.yml
-    - templates/sync-back-proposal-template.md
   required_adapters:
     - adapters/generic.yml
     - adapters/java-maven.yml
@@ -71,17 +70,17 @@ checks:
     - version
 ```
 
-## Path Canonicalization Checks
+## Stage Evidence Path Checks
 
-Doctor path diagnostics should distinguish three path scopes without auto-fixing:
+Doctor path diagnostics should distinguish runtime-owned state from agent-authored stage evidence without auto-fixing:
 
 | Scope | Example | Intended use |
 |---|---|---|
-| artifact-root-relative | `review-T3.md` | runtime helper input when creating/reading inside `artifactRoot` |
-| run-relative | `artifacts/review-T3.md` | event/state artifact references inside `.sdd/runs/<run_id>` records |
-| repo-relative | `.sdd/runs/<run_id>/artifacts/review-T3.md` | Markdown or cross-document references outside the run directory |
+| runtime state | `.sdd/runtime.sqlite` | mutable lifecycle/task/validation/gate/projection state |
+| stage evidence ref | `.sdd/runs/<branch>/<stage>/validation-v1.md` | agent/stage-manager authored Markdown evidence referenced by runtime refs/hashes |
+| generated entry | `.claude/commands/sdd/do.md` | managed host projection generated from runtime command contracts |
 
-Report duplicate-prefix smells such as `artifacts/artifacts/...` or `.sdd/runs/<run_id>/artifacts/artifacts/...` as `WARN` in Phase 1.3 static review; future semantic validators may harden this to `FAIL`.
+Treat legacy generic or per-run artifact path patterns in current generated entries, CLI help, or runtime recommendations as active-surface failures; do not emit historical diagnostics solely for old material.
 ## Result Semantics
 
 ```text

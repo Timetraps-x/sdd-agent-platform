@@ -1,5 +1,5 @@
 import type { AgentCapabilityCatalog, AgentCapabilityCatalogValidation, CommandTeamRuntimeDecision, CommandTeamRuntimeInspection, CommandTeamRuntimeValidation } from '@sdd-agent-platform/core/registries';
-import type { AgentSkillTeamRuntimeInspection, CapabilitySourceCatalogEntry, ExternalAgentPackImportInspection, RuntimeRegistryEntrySource, SkillCapabilityContract, TeamModePolicy } from '@sdd-agent-platform/core/router';
+import type { AgentSkillTeamRuntimeInspection, CapabilitySourceCatalogEntry, ExternalAgentPackImportInspection, RuntimeRegistryEntrySource, RuntimeSkillImportResult, SkillCapabilityContract, TeamModePolicy } from '@sdd-agent-platform/core/router';
 import type { AgentSkillTeamRuntimeValidation } from '@sdd-agent-platform/core/router';
 import { idsByOrigin, renderRegistryOriginCounts } from './registry-shared.js';
 
@@ -155,6 +155,27 @@ export function renderSkillCapabilityInspect(capability: SkillCapabilityContract
   lines.push(`reuse_decision=${capability.reuseDecision}`);
   if (capability.buildExceptionReason) {
     lines.push(`build_exception=${capability.buildExceptionReason}`);
+  }
+  return lines.join('\n');
+}
+
+export function renderRuntimeSkillImportResult(result: RuntimeSkillImportResult): string {
+  const lines = [`Skill capability import ${result.capabilityId}`];
+  lines.push(`status=${result.status} written=${result.written} source=${result.source} source_id=${result.sourceId}`);
+  lines.push(`config=${result.configPath}`);
+  if (result.issues.length > 0) {
+    lines.push('issues');
+    for (const issue of result.issues) {
+      lines.push(`- ${issue}`);
+    }
+  }
+  if (result.preview) {
+    lines.push('preview');
+    lines.push(result.preview.trimEnd());
+  }
+  lines.push('next');
+  for (const command of result.nextCommands) {
+    lines.push(`- ${command}`);
   }
   return lines.join('\n');
 }

@@ -55,7 +55,8 @@ test('evidence summary projection is hash-backed and not usable for PASS', async
       assert.equal(summary.usableForPass, false);
       assert.equal(summary.taskId, 'T1');
       assert.ok(summary.sources.some((source) => source.path.endsWith('runtime.sqlite') && source.kind === 'run_state' && source.hash.length === 64));
-      assert.ok(summary.sources.some((source) => source.path.endsWith('.sdd/runs/master/evidence/artifacts/validation-T1.md') && source.kind === 'artifact'));
+      assert.ok(summary.sources.some((source) => source.path === '.sdd/runs/master/test/validation-T1.md' && source.kind === 'artifact' && source.hash.length === 64));
+      assert.equal(summary.sources.some((source) => source.path.includes('evidence/artifacts')), false);
       assert.ok(summary.policyRefs.some((ref) => ref.includes('reject-derived-source-evidence')));
       assert.equal(projection?.scope_key, 'summary-run:T1');
       assert.equal(payload.contract, 'sdd-evidence-summary-v1');
@@ -88,7 +89,7 @@ test('context build packages differ by mode and agent while remaining derived gu
       assert.ok(validatorPackage.mustRead.some((ref) => ref.path === 'artifacts/validation-T1.md'));
       assert.notDeepEqual(implementerPackage.mustRead.map((ref) => ref.path), validatorPackage.mustRead.map((ref) => ref.path));
       assert.ok(validatorPackage.warnings.some((warning) => warning.includes('cannot satisfy PASS evidence')));
-      assert.ok(validatorPackage.nextCommands.includes('sdd test task T1 --branch master'));
+      assert.ok(validatorPackage.nextCommands.includes('sdd test task-T1 --branch master'));
       assert.equal(validatorPackage.nextCommands.some((command) => command.startsWith('sdd verify task')), false);
       assert.ok(implementerPackage.budget.estimatedBytes <= implementerPackage.budget.maxBytes);
       assert.ok(implementerPackage.budget.estimatedTokens > 0);

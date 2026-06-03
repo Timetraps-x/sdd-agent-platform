@@ -10,7 +10,14 @@ import { runBackgroundExecutor } from '../execution/background-executor.js';
 import { readRunEvents } from '../run-state/events.js';
 import { validTaskMarkdown, writeBranchDocs } from '../test-support/fixtures.js';
 import { writeVerifyContract } from '../verification/verify-contract.js';
+import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '../risk.js';
+import { parseSddBranch } from '../sdd-docs/task-parser.js';
 import { evaluateGovernancePolicy, inspectGovernancePolicy } from './policy.js';
+
+async function seedLifecycleRiskDecision(root: string, branch: string): Promise<void> {
+  const model = await parseSddBranch(root, branch);
+  await recordLifecycleRiskDecisionProjection(root, evaluateLifecycleRiskDecisionForModel(branch, model));
+}
 
 test('governance policy explains confirmation and concurrency gates', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-governance-policy-'));
@@ -18,6 +25,7 @@ test('governance policy explains confirmation and concurrency gates', async () =
     await initProject(root);
     await writeBranchDocs(root, 'master', `# Tasks\n\n${validTaskMarkdown('G1', [])}\n${validTaskMarkdown('G2', [])}\n${validTaskMarkdown('G3', [])}\n${validTaskMarkdown('G4', [])}\n${validTaskMarkdown('G5', [])}`);
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
     const policy = await inspectGovernancePolicy(root);
     const risky = await evaluateGovernancePolicy(root, { operation: 'destructive_git' });
 

@@ -6,28 +6,28 @@ sdd_tool: claude-code
 sdd_artifact_kind: command
 sdd_artifact_id: sdd-test
 sdd_source: sdd-agent-platform
-sdd_hash: sha256:2739e774a6f23f820c25a99a64c278900522b8be083a24d3e042a3a7f82ec8d0
+sdd_hash: sha256:fc056aca18c43744bf43074bd5e773d4f44285382e0ed0ff72f988ad343ed31b
 ---
 
-Execute validation from the frozen tasks.md + verify.md contract, capture command output, evaluate acceptance evidence coverage, and return one unified test or validation-wave judgment.
+Use this generated command as the user-visible bundle for the `test -> goal-verify` runtime stages. Bind validation intent to an accepted verify.md validation unit, execute that unit, capture structured validation result plus diagnostics only when needed, have test-stage agents author .sdd/runs/<branch>/test/*.md primary evidence, then continue to goal verification through this bundle only after runtime/status targets that internal stage.
 
 Run:
 
 ```bash
 sdd status
 sdd instructions test --json
-# sdd test consumes the current verify.md contract and blocks if it is missing or stale; do not generate verify.md here.
-sdd test task <task_id> --branch <branch>
-sdd test batch <batch_id> --branch <branch>
-sdd test wave --branch <branch> --wave <n>
+sdd test <validation_unit_id-or-validation_text> --branch <branch>
+sdd test close --branch <branch> --json
+sdd test close --branch <branch> --target goal-verify --json
 ```
 
 Workflow:
 
-1. Confirm `verify.md` exists and is current for the selected branch; if it is missing or stale, return to `/sdd:tasks` or use explicit `sdd verifies write` recovery before testing.
-2. Use `sdd test task <task_id>` for strict or task_end tasks, or for deliberate narrowed overrides with `--command`, `--run`, `--command-json`, `--command-file`, or passthrough argv.
-3. For batch_end or wave_end tasks, use the verify-declared `sdd test batch <batch_id>` or `sdd test wave` boundary so accumulated implementation evidence is judged together; default `sdd test task` routes batch_end tasks to their batch and wave_end tasks to their wave boundary.
-4. Treat generated command logs, test index, validator artifact, acceptance maps, and workflow gate decisions as runtime evidence references, not as workflow documents.
-5. If validation returns PASS, proceed to a decision card if policy requires one, otherwise run `sdd ship --branch <branch> --dry-run`; if it returns FAIL or BLOCKED, fix the reported command or evidence gaps and rerun the same test boundary.
+1. Confirm accepted `verify.md` exists for the selected branch; if missing or stale, return to verifies through the tasks bundle.
+2. Use `sdd test <validation_unit_id-or-validation_text> --branch <branch>` as the normal entry; task id, validation batch id, and accepted task title/text are equivalent only when they bind to one verify.md validation unit.
+3. Use `sdd test task|batch|wave` only for explicit low-level diagnostics, replay, or narrowed override flags such as `--command`, `--run`, `--command-json`, `--command-file`, or passthrough argv.
+4. Have test-runner/reviewer/test-manager author `.sdd/runs/<branch>/test/*.md` evidence, including `test-collaboration-contract-vN.md`; PASS command output should not create log artifacts unless the validation contract explicitly needs stdout/stderr as primary evidence.
+5. Run `sdd test close --branch <branch> --json`; runtime validates refs/frontmatter/contracts, computes hashes, and writes only SQLite.
+6. If the fresh runtime handoff targets `goal-verify` inside this same bundle, have goal-verifier/reviewer author `.sdd/runs/<branch>/goal-verify/*.md` evidence, then run `sdd test close --branch <branch> --target goal-verify --json` so runtime records truthAlignment before ship readiness.
 
-Do not auto-fix failures, author or refresh `verify.md`, mutate `tasks.md`, apply sync-back, commit, publish, or treat command success alone as semantic PASS.
+Do not auto-fix failures, author or refresh `verify.md`, mutate `tasks.md`, commit, publish, or treat command success alone as semantic PASS.

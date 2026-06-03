@@ -7,7 +7,7 @@
 本文区分两类入口：
 
 1. Shell CLI：例如 `sdd init`、`sdd status`、`sdd do task`。
-2. AI 工具入口 / slash command：当前 Claude Code 投影为 `.claude/skills/sdd/SKILL.md` 根 skill 和 `.claude/commands/sdd/*.md` 子 command；正常投影命令入口是 `spec`、`plan`、`tasks`、`do`、`test`、`ship`、`doctor`。`sync-back` 保留为诊断/恢复/replay/兼容入口；低层 `sdd verify task`、`sdd verifies`、`sdd init`、`sdd update`、`sdd instructions`、`run-task`、`verify-task` 保留为 CLI/core 或 instruction action，不再投影成默认 slash 入口。
+2. AI 工具入口 / slash command：当前 Claude Code 投影为 `.claude/skills/sdd/SKILL.md` 根 skill 和 `.claude/commands/sdd/*.md` 子 command；正常投影命令入口是 `spec`、`plan`、`tasks`、`do`、`test`、`ship`、`doctor`。低层 `sdd verify task`、`sdd verifies`、`sdd init`、`sdd update`、`sdd instructions`、`run-task`、`verify-task` 保留为 CLI/core 或 instruction action，不再投影成默认 slash 入口。
 
 ## 结论
 
@@ -34,7 +34,7 @@
 
 ### 用户主路径 command
 
-这些 command 是 SDD 平台的日常用户路径，应保留为一等入口；低层 verify/sync-back 能力保留为诊断/恢复/兼容，不进入普通 happy path。
+这些 command 是 SDD 平台的日常用户路径，应保留为一等入口；低层 verify 能力保留为诊断，不进入普通 happy path。
 
 ```text
 sdd --version
@@ -50,13 +50,13 @@ sdd tasks list
 sdd tasks inspect
 sdd tasks gaps
 
-sdd run create
-sdd run status
-sdd run inspect
-sdd run archive
+sdd run create                 # legacy/diagnostic run facade
+sdd run status                 # legacy/diagnostic run facade
+sdd run inspect                # legacy/diagnostic run facade
+sdd run archive                # legacy/diagnostic run facade
 
-sdd artifact template
-sdd artifact validate
+sdd artifact template          # legacy/diagnostic artifact facade
+sdd artifact validate          # legacy/diagnostic artifact facade
 
 sdd do task
 sdd test task
@@ -76,11 +76,13 @@ sdd ship
 | `sdd status` | 下一步导航 | 汇总 docs/tasks/latest run/gaps/recommended next command |
 | `sdd lifecycle decide` | 选择生命周期 | 评估 direct/compact/full/research 等路径 |
 | `sdd tasks *` | 理解任务文档 | 解析、检查、定位 task gap |
-| `sdd run *` | 管理执行证据 | 创建、查看、归档 run |
-| `sdd artifact template/validate` | 标准化 evidence | 生成和校验 agent result artifact |
-| `sdd do task` | 执行单个任务 | ingestion-aware task workflow |
-| `sdd test task / batch / wave` | 测试 + 证据判断 | 按 task/batch/wave 验证边界执行验证命令、收集 evidence、评估 acceptance coverage，作为主运行时门禁 |
-| `sdd verifies *` / `sdd verify task` / `sdd sync-back *` | 诊断/恢复/兼容 | verify contract 检查、旧 run replay、projection repair、compatibility apply；不作为 test PASS 后的普通路径 |
+| `sdd run *` | 兼容/诊断 run facade | 查看或恢复 legacy run；Phase 9 gate truth 以 `.sdd/runtime.sqlite` projection 为准 |
+| `sdd artifact template/validate` | 兼容/诊断 artifact facade | 生成和校验 legacy agent result artifact；Phase 9 主路径使用 `.sdd/runs/<branch>/<stage>/*.md` stage evidence |
+| `sdd do task` | 执行单个任务 | do-stage collaboration reconciliation；agent/stage-manager 写 `.sdd/runs/<branch>/do/*.md`，runtime 写 SQLite projection |
+| `sdd test task / batch / wave` | 测试 + 证据判断 | 按 task/batch/wave 验证边界执行验证命令、收集 primary evidence、评估 acceptance coverage，作为主运行时门禁；PASS logs 默认不生成，test-index artifact 移除并仅按需作为 read model 暴露 |
+| `sdd verifies *` / `sdd verify task` | 低层诊断 | verify contract 检查、旧 run replay 和 projection repair；不作为 test PASS 后的普通路径 |
+
+Phase 9+ command outputs must separate primary evidence from projections and diagnostics: `sdd artifact *` and legacy run commands remain diagnostic facades; `test-index` artifacts、PASS command logs、derived summaries、root `runs/...` and legacy `artifacts/...` should be removed from the active evidence path and cannot satisfy primary gate obligations unless a runtime-accepted primary evidence selection explicitly backs them.
 
 ### 高级执行 command
 
@@ -172,7 +174,7 @@ Platform/debug commands
 
 ### `sdd status` / `sdd doctor` / `sdd run inspect`
 
-这三者都可能输出 run、gap、validation、sync-back 信息，但推荐边界不同：
+这三者都可能输出 run、gap、validation、truthAlignment 信息，但推荐边界不同：
 
 | Command | 输出目标 | 不应承担的职责 |
 |---|---|---|
@@ -254,7 +256,7 @@ workflow = what should I do next for this project/task
 root skill artifact id: sdd
 root projected path: .claude/skills/sdd/SKILL.md
 workflow command projected paths: .claude/commands/sdd/spec.md, plan.md, tasks.md, do.md, test.md, ship.md
-diagnostic command projected paths: .claude/commands/sdd/doctor.md and compatibility sync-back.md
+diagnostic command projected paths: .claude/commands/sdd/doctor.md
 ```
 low-level verify contract CLI: sdd verifies inspect|write|format, consumed by `sdd test task` rather than projected as a slash verifies entry
 maintenance/helper CLI only: sdd update, sdd instructions <action>
@@ -268,7 +270,6 @@ maintenance/helper CLI only: sdd update, sdd instructions <action>
 /sdd:tasks
 /sdd:do
 /sdd:test
-# /sdd:sync-back is diagnostic/recovery/replay only, not a normal happy-path step
 /sdd:ship
 ```
 
@@ -304,7 +305,7 @@ sdd init [--force] [--ai auto|claude-code|none] [--scaffold-docs] [--no-scaffold
 源码边界：
 
 - CLI 解析 `sdd init` 后调用 `initProject(...)`。
-- `initProject(...)` 负责 `.sdd`、runs、project config、可选 starter docs、AI entries；分支/分区 workflow 由 spec/plan/tasks/do/test/status/ship 主路径处理，sync-back 仅保留为显式诊断/恢复/replay/兼容入口，`verify` 只保留为兼容诊断。
+- `initProject(...)` 负责 `.sdd`、runs、project config、可选 starter docs、AI entries；分支/分区 workflow 由 spec/plan/tasks/verifies/do/test/goal-verify/status/ship 主路径处理，`verify` 只保留为低层诊断。
 
 ### `/sdd` 与 spec 入口
 
@@ -314,7 +315,7 @@ sdd init [--force] [--ai auto|claude-code|none] [--scaffold-docs] [--no-scaffold
 
 - 不传 `--branch` 时，CLI/core 从当前 Git branch 解析 partition。
 - 传 `--branch <branch>` 时，只解析/创建指定 partition，不要求重复 init。
-- 后续 plan、tasks、do、test 继续使用已解析的 partition/task 语义；`sdd verifies *`、`sdd verify task` 和 `sdd sync-back *` 仅作为低层 CLI 兼容诊断或旧 run replay；ship 使用目标 branch/partition 做上线前检查，但不执行 publish/push/tag。
+- 后续 plan、tasks、do、test 继续使用已解析的 partition/task 语义；`sdd verifies *` 和 `sdd verify task` 仅作为低层 CLI 诊断或旧 run replay；ship 使用目标 branch/partition 做上线前检查，但不执行 publish/push/tag。
 
 这些 AI 入口不应该：
 
@@ -329,7 +330,7 @@ sdd init [--force] [--ai auto|claude-code|none] [--scaffold-docs] [--no-scaffold
 /sdd            = AI 操作说明 / 根 skill 投影 / thin intent router
 spec entry      = workflow partition 入口投影
 test entry      = 验证命令执行 + acceptance evidence judgment 主门禁
-sync-back entry = 诊断/恢复/replay/兼容入口，不是 verified task completion happy path
+truthAlignment = goal-verify 后的 declared truth / accepted reality projection，不是 stage 入口
 ship entry      = 上线前 release-readiness / dry-run 入口投影
 sdd init        = source of truth / 项目级初始化执行器 / state writer
 ```
@@ -342,7 +343,7 @@ sdd init        = source of truth / 项目级初始化执行器 / state writer
   -> AI 运行 sdd status 和 sdd instructions overview --json
   -> CLI/core 返回当前 partition、workflow_status、recommended command
   -> 若需要进入新 workflow，AI 运行 spec 入口对应的指令
-  -> 后续 plan/tasks/do/test/ship 继续由 CLI/core 状态驱动；sync-back 仅在显式诊断/恢复/replay 时使用
+  -> 后续 plan/tasks/do/test/goal-verify/ship 继续由 CLI/core 状态驱动；truthAlignment drift 由 Orchestrator 路由到 owner stage
   -> 若用户要求上线，AI 运行 ship 入口，先执行 sdd ship --branch <branch> --dry-run 做本地 readiness 检查
 ```
 
@@ -437,7 +438,7 @@ sdd worktree *           -> sdd debug worktree *
 1. 它是用户主路径、advanced execution，还是 debug/platform？
 2. 它是否能通过现有 command 的 `--json` 或 drill-down 满足？
 3. 它的输出是否和 `status`、`doctor`、`run inspect` 重叠？
-4. 它是否会让用户绕过 `do task` / `test task` / `ship` 主路径，或把 diagnostic sync-back 误导成 happy path？
+4. 它是否会让用户绕过 `do task` / `test task` / `goal-verify` / `ship` 主路径，或把诊断命令误导成 happy path？
 5. 它是否应该默认出现在 `sdd --help`？
 
 ## 推荐默认 help 形态
@@ -453,12 +454,11 @@ Default workflow and maintenance commands:
   sdd status [--branch <branch>] [--json]
   sdd lifecycle decide [options]
   sdd tasks format|list|inspect|gaps [options]
-  sdd run create|status|list|inspect|archive [options]
-  sdd artifact template|validate [options]
-  sdd do task <task_id> [options]
-  sdd test task <task_id> [--run <run_id>] [options]
-  sdd sync-back inspect|apply [<run_id>] [options]  # diagnostic / recovery / replay only
-  sdd verify task <task_id> [--run <run_id>] [options]  # compatibility / diagnostics
+  sdd run create|status|list|inspect|archive [options]  # legacy / diagnostics
+  sdd artifact template|validate [options]  # legacy / diagnostics
+  sdd do task <task_id> [--branch <branch>] [options]
+  sdd test task <task_id> [options]
+  sdd verify task <task_id> [--run <run_id>] [options]  # low-level diagnostics
 
 Advanced execution commands:
   sdd graph inspect [options]

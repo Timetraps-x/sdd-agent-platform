@@ -265,7 +265,7 @@ export async function inspectWaveExecutorContract(projectRoot: string): Promise<
     return [{
       level: 'PASS',
       check: 'wave_executor_contract',
-      message: `Wave executor contract ${WAVE_EXECUTOR_CONTRACT_VERSION} declares ${strategies.length} strategy option(s), planner-driven execution, and no sync-back apply side effects.`
+      message: `Wave executor contract ${WAVE_EXECUTOR_CONTRACT_VERSION} declares ${strategies.length} strategy option(s), planner-driven execution, and no truth-alignment approval side effects.`
     }];
   } catch (error) {
     return [{

@@ -10,7 +10,14 @@ import { writeArtifact } from '../run-state/artifacts.js';
 import { readRunState } from '../run-state/run-state.js';
 import { validResultArtifact, validTaskMarkdown, writeBranchDocs } from '../test-support/fixtures.js';
 import { writeVerifyContract } from '../verification/verify-contract.js';
+import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '../risk.js';
+import { parseSddBranch } from '../sdd-docs/task-parser.js';
 import { inspectBackgroundExecutor, runBackgroundExecutor } from './background-executor.js';
+
+async function seedLifecycleRiskDecision(root: string, branch: string): Promise<void> {
+  const model = await parseSddBranch(root, branch);
+  await recordLifecycleRiskDecisionProjection(root, evaluateLifecycleRiskDecisionForModel(branch, model));
+}
 
 test('background executor claims one delegation and persists background run state', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-background-claim-'));
@@ -18,6 +25,7 @@ test('background executor claims one delegation and persists background run stat
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
 
     const result = await runBackgroundExecutor(root, { taskId: 'B1' });
     const state = await readRunState(root, result.runId);
@@ -42,6 +50,7 @@ test('background executor ingests supplied artifact and reaches terminal state',
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
 
     const claimed = await runBackgroundExecutor(root, { taskId: 'B1' });
     await writeArtifact(root, claimed.runId, 'implementer-B1.md', validResultArtifact('implementer', 'B1', 'PASS', 'artifacts/implementer-B1.md'));
@@ -66,17 +75,53 @@ test('background executor ingests supplied artifact and reaches terminal state',
   }
 });
 
+test('background executor replays changed terminal artifact into a new attempt', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-background-replay-'));
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
+
+    const claimed = await runBackgroundExecutor(root, { taskId: 'B1' });
+    await writeArtifact(root, claimed.runId, 'implementer-B1.md', validResultArtifact('implementer', 'B1', 'PASS', 'artifacts/implementer-B1.md'));
+    const completed = await runBackgroundExecutor(root, {
+      runId: claimed.runId,
+      taskId: 'B1',
+      artifactPath: 'artifacts/implementer-B1.md'
+    });
+    await writeArtifact(root, claimed.runId, 'implementer-B1.md', `${validResultArtifact('implementer', 'B1', 'PASS', 'artifacts/implementer-B1.md')}\nReplay evidence.\n`);
+    const replayed = await runBackgroundExecutor(root, {
+      runId: claimed.runId,
+      taskId: 'B1',
+      artifactPath: 'artifacts/implementer-B1.md'
+    });
+    const state = await readRunState(root, claimed.runId);
+
+    assert.equal(completed.status, 'completed');
+    assert.equal(replayed.status, 'completed');
+    assert.equal(replayed.delegationId, 'B-B1-implementer-001');
+    assert.equal(replayed.ingestion?.delegationId, 'B-B1-implementer-002');
+    assert.equal(replayed.ingestion?.retryOf, 'B-B1-implementer-001');
+    assert.equal(state.delegations['B-B1-implementer-001']?.status, 'COMPLETED');
+    assert.equal(state.delegations['B-B1-implementer-002']?.status, 'COMPLETED');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('claude code subagent worker spawns host process and ingests stdout artifact', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-background-claude-host-'));
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
     const hostScript = path.join(root, 'fake-claude-host.mjs');
     await writeFile(hostScript, [
       "const prompt = process.argv[2] ?? '';",
       "if (!prompt.includes('Queue item id:')) process.exit(2);",
-      "process.stdout.write('# implementer result\\n\\n```sdd-result\\ncontract: sdd-result-v1\\nversion: 1.3.0\\nagent: implementer\\ntask: B1\\nstatus: PASS\\nartifacts:\\n  - artifacts/implementer-B1.md\\n```\\n');"
+      "process.stdout.write('# implementer result\\n\\n```sdd-result\\ncontract: sdd-result-v1\\nversion: 1.3.0\\nagent: implementer\\ntask: B1\\nstatus: PASS\\nartifacts:\\n  - .sdd/runs/master/do/implementer-B1.md\\n```\\n');"
     ].join('\n'), 'utf8');
 
     const completed = await runBackgroundExecutor(root, {
@@ -90,7 +135,7 @@ test('claude code subagent worker spawns host process and ingests stdout artifac
 
     assert.equal(completed.status, 'completed');
     assert.equal(completed.hostInvocation?.exitCode, 0);
-    assert.equal(completed.hostInvocation?.artifactPath, 'artifacts/implementer-B1.md');
+    assert.equal(completed.hostInvocation?.artifactPath, '.sdd/runs/master/do/implementer-B1.md');
     assert.equal(completed.ingestion?.delegationStatus, 'COMPLETED');
     assert.equal(state.delegations['B-B1-implementer-001']?.status, 'COMPLETED');
     assert.equal(inspection.terminalDelegations, 1);
@@ -106,6 +151,7 @@ test('background executor blocks invalid artifact evidence instead of completing
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
 
     const claimed = await runBackgroundExecutor(root, { taskId: 'B1' });
     await writeArtifact(root, claimed.runId, 'implementer-B1.md', '# Missing contract\n');
@@ -131,6 +177,7 @@ test('background executor requires approval for database manual gate and accepts
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []).replace('risk: []', 'risk:\n  - database'));
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
 
     const blocked = await runBackgroundExecutor(root, { taskId: 'B1' });
     assert.equal(blocked.status, 'blocked');
@@ -160,6 +207,7 @@ test('background executor blocks manual handoff worker adapters', async () => {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('B1', []));
     await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option', force: true });
+    await seedLifecycleRiskDecision(root, 'master');
 
     const result = await runBackgroundExecutor(root, { taskId: 'B1', workerAdapterId: 'manual-handoff-worker' });
 

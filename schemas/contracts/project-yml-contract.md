@@ -43,7 +43,9 @@ editing:
 runtime:
   background_write: false
   worktree_isolation: false
-  sync_back_mode: proposal
+  runtime_store: .sdd/runtime.sqlite
+  stage_evidence: .sdd/runs/<branch>/<stage>/*.md
+  truth_alignment_mode: required
 lifecycle:
   decision_required: true
   profiles:
@@ -62,7 +64,7 @@ risk:
 - `docs_language` is not a runtime localization switch; CLI text, JSON output, diagnostics, command names, contract identifiers, metadata keys, status enum, artifact paths, and fenced block identifiers remain stable/English.
 - `docs_language` has no per-run, per-task, or per-document override layer. Init, config edits, chat, and workflow guidance only update the same project-level preference.
 - Validation commands are declarations only; adapters do not execute commands.
-- Phase 1 requires `background_write: false` and `worktree_isolation: false`.
+- Phase 1 requires `background_write: false` and `worktree_isolation: false`; runtime writes mutable state to `.sdd/runtime.sqlite`, while stage evidence is agent-authored Markdown under `.sdd/runs/<branch>/<stage>/*.md`.
 - Lifecycle profiles must use the canonical model in `docs/architecture/lifecycle-decision-model.md`.
 
 ## Extension Points

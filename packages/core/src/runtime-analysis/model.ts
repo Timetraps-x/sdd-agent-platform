@@ -48,7 +48,6 @@ export interface RuntimeAnalysisRunInspectionLike {
   summary: { runId: string; currentTask: string | null; partition: string | null; gitBranch: string | null };
   state: { status: string };
   validation: { status: string };
-  syncBack: { status: string };
 }
 
 export interface RuntimeAnalysisEvidenceSummaryLike {
@@ -71,19 +70,10 @@ export interface RuntimeAnalysisContextPackageLike {
   nextCommands: string[];
 }
 
-export interface RuntimeAnalysisSyncBackLike {
-  runId: string;
-  branch: string;
-  taskId: string | null;
-  status: 'ready' | 'blocked' | 'applied';
-  reasons: string[];
-  targetTasksPath: string;
-  applyPolicy: { requiresApproval: boolean };
-}
 
 export type RuntimeAnalysisStatus = 'PASS' | 'WARN' | 'BLOCKED';
 export type RuntimeAnalysisFindingSeverity = 'info' | 'warning' | 'blocking';
-export type RuntimeAnalysisFindingCategory = 'workflow' | 'doctor' | 'run_index' | 'run' | 'evidence' | 'sync_back' | 'task_graph' | 'wave_plan' | 'context';
+export type RuntimeAnalysisFindingCategory = 'workflow' | 'doctor' | 'run_index' | 'run' | 'evidence' | 'task_graph' | 'wave_plan' | 'context';
 
 export interface RuntimeAnalysisOptions {
   branch?: string | null;
@@ -124,7 +114,6 @@ export interface RuntimeAnalysisReportInput {
   runInspection: RuntimeAnalysisRunInspectionLike | null;
   evidenceSummary: RuntimeAnalysisEvidenceSummaryLike | null;
   contextPackage: RuntimeAnalysisContextPackageLike | null;
-  syncBack: RuntimeAnalysisSyncBackLike | null;
   inputIssues: RuntimeAnalysisInputIssue[];
 }
 
@@ -147,6 +136,5 @@ export interface RuntimeAnalysisReport {
   runInspection: RuntimeAnalysisRunInspectionLike | null;
   evidenceSummary: RuntimeAnalysisEvidenceSummaryLike | null;
   contextPackage: RuntimeAnalysisContextPackageLike | null;
-  syncBack: RuntimeAnalysisSyncBackLike | null;
   findings: RuntimeAnalysisFinding[];
 }

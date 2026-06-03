@@ -27,7 +27,7 @@ export async function handleGovernanceCommand(projectRoot: string, command: stri
     if (!operation) {
       return {
         exitCode: 2,
-        error: 'Usage: sdd governance evaluate background_executor|wave_executor|sync_back_apply|destructive_git|external_interaction|cleanup [--worker <adapter_id>] [--risk <tag>] [--approved] [--json]'
+        error: 'Usage: sdd governance evaluate background_executor|wave_executor|destructive_git|external_interaction|cleanup [--worker <adapter_id>] [--risk <tag>] [--approved] [--json]'
       };
     }
     const decision = await evaluateGovernancePolicy(projectRoot, {

@@ -1,6 +1,6 @@
 {
   "name": "@sdd-agent-platform/core",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -18,7 +18,6 @@
     "./artifacts": { "types": "./dist/artifacts.d.ts", "import": "./dist/artifacts.js" },
     "./governance": { "types": "./dist/governance.d.ts", "import": "./dist/governance.js" },
     "./verification": { "types": "./dist/verification.d.ts", "import": "./dist/verification.js" },
-    "./sync-back": { "types": "./dist/sync-back.d.ts", "import": "./dist/sync-back.js" },
     "./lifecycle": { "types": "./dist/lifecycle.d.ts", "import": "./dist/lifecycle.js" },
     "./execution": { "types": "./dist/execution.d.ts", "import": "./dist/execution.js" },
     "./planning": { "types": "./dist/planning.d.ts", "import": "./dist/planning.js" },
@@ -35,6 +34,7 @@
     "./subagents": { "types": "./dist/subagents.d.ts", "import": "./dist/subagents.js" },
     "./context-offload": { "types": "./dist/context-offload.d.ts", "import": "./dist/context-offload.js" },
     "./evidence-runtime": { "types": "./dist/evidence-runtime.d.ts", "import": "./dist/evidence-runtime.js" },
-    "./test-support": { "types": "./dist/test-support.d.ts", "import": "./dist/test-support.js" }
+    "./test-support": { "types": "./dist/test-support.d.ts", "import": "./dist/test-support.js" },
+    "./stage-collaboration": { "types": "./dist/stage-collaboration.d.ts", "import": "./dist/stage-collaboration.js" }
   }
 }

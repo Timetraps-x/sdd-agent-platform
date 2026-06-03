@@ -11,7 +11,6 @@ export function evaluateWorkflowGateHardChecks(packet: WorkflowGateHardCheckInpu
     ...affectedFileChecks(packet),
     ...durableGapChecks(packet),
     ...artifactChecks(packet),
-    ...syncBackChecks(packet),
     ...authorityChecks(packet)
   ];
 }
@@ -43,15 +42,13 @@ function documentChecks(packet: WorkflowGateHardCheckInput): WorkflowGateHardChe
   if (stale.length > 0) {
     checks.push(blocked('stale_documents', packet.partition, `Stale workflow documents: ${stale.join(', ')}.`, 'Refresh the stale stage contract before continuing.', stale));
   }
-  if (docs.verifyExists && !docs.verifyBasedOnTasksContractHash) {
-    checks.push(blocked('contract_hash_mismatch', packet.partition, 'verify.md is missing based_on_tasks_contract_hash.', 'Regenerate verify.md from the frozen current tasks contract.', ['verify.md', 'tasks.md']));
-  } else if (docs.verifyBasedOnTasksContractHash && docs.tasksContractHash && docs.verifyBasedOnTasksContractHash !== docs.tasksContractHash) {
-    checks.push(blocked('contract_hash_mismatch', packet.partition, 'verify.md is bound to an older tasks contract hash.', 'Regenerate verify.md from the frozen current tasks contract.', ['verify.md', 'tasks.md']));
-  }
   return checks;
 }
 
 function latestEligibleChecks(packet: WorkflowGateHardCheckInput): WorkflowGateHardCheck[] {
+  if (packet.decisionKind === 'test' && packet.workflowScope.runIds.length > 0) {
+    return [];
+  }
   const scopedSelections = packet.latestEligibleSelections ?? [];
   const selections = scopedSelections.length > 0 ? scopedSelections : (packet.latestEligibleSelection ? [packet.latestEligibleSelection] : []);
   if (selections.length === 0) {
@@ -94,10 +91,25 @@ function durableGapChecks(packet: WorkflowGateHardCheckInput): WorkflowGateHardC
 }
 
 function artifactChecks(packet: WorkflowGateHardCheckInput): WorkflowGateHardCheck[] {
-  const available = new Set([...packet.canonicalEvidenceRefs, ...packet.fanInEvidenceSets.flatMap((set) => [...set.canonicalEvidenceRefs, ...set.evidenceRefs])]);
-  const checks = packet.requiredArtifactRefs
+  const checks: WorkflowGateHardCheck[] = [];
+  if (packet.selectedEvidence.source === 'legacy_active_payloads' || packet.selectedEvidence.source === 'candidate_payloads') {
+    checks.push(blocked('missing_evidence_selection', packet.partition, `Gate evidence resolved from ${packet.selectedEvidence.source} instead of an accepted selection pointer.`, 'Create or refresh the runtime accepted evidence set before gate PASS.', packet.selectedEvidence.payloads.map((payload) => payload.payloadId)));
+  }
+  if (packet.selectedEvidence.source === 'none' || packet.selectedEvidence.payloads.length === 0) {
+    checks.push(blocked('missing_evidence_selection', packet.partition, 'No runtime-selected evidence payloads are available for this gate.', 'Collect evidence and create a runtime accepted evidence selection before gate PASS.', packet.requiredArtifactRefs));
+  }
+  const nonConsumable = packet.selectedEvidence.payloads.filter((payload) => !isConsumablePayloadStatus(payload.status));
+  for (const payload of nonConsumable) {
+    checks.push(blocked('non_consumable_evidence', packet.partition, `Evidence ${payload.logicalRef} is ${payload.status} and cannot satisfy gate authority.`, 'Select accepted or current candidate evidence; keep rejected, superseded, quarantined, stale, partial, and active-attempt refs for audit only.', [payload.payloadId, payload.logicalRef, payload.status]));
+  }
+  const nonPrimary = packet.selectedEvidence.payloads.filter((payload) => isConsumablePayloadStatus(payload.status) && !isPrimaryGateEvidencePayload(payload));
+  for (const payload of nonPrimary) {
+    checks.push(warning('non_primary_evidence', packet.partition, `Evidence ${payload.logicalRef} has role ${payload.artifactRole} and cannot satisfy primary gate authority.`, 'Use selected primary stage evidence for gate obligations; keep diagnostic, derived, legacy, and reasoning refs outside primary evidence.', [payload.payloadId, payload.logicalRef, payload.artifactRole]));
+  }
+  const available = new Set(consumableEvidenceRefs(packet));
+  checks.push(...packet.requiredArtifactRefs
     .filter((ref) => !available.has(ref))
-    .map((ref) => blocked('missing_required_artifact', packet.partition, `Required artifact ${ref} is missing from gate evidence.`, 'Collect required artifacts before gate PASS.', [ref]));
+    .map((ref) => blocked('missing_required_artifact', packet.partition, `Required artifact ${ref} is missing from selected gate evidence.`, 'Collect required artifacts and include them in the accepted evidence selection before gate PASS.', [ref])));
   for (const payload of packet.artifactPayloadHealth) {
     if (payload.status === 'missing') {
       checks.push(blocked('missing_payload', packet.partition, `Artifact payload ${payload.logicalRef} is missing at ${payload.physicalPayloadPath}.`, 'Restore the immutable payload or regenerate current evidence before gate PASS.', [payload.payloadId, payload.logicalRef, payload.physicalPayloadPath]));
@@ -108,12 +120,39 @@ function artifactChecks(packet: WorkflowGateHardCheckInput): WorkflowGateHardChe
   return checks;
 }
 
-function syncBackChecks(packet: WorkflowGateHardCheckInput): WorkflowGateHardCheck[] {
-  const decisions = packet.syncBackDecisions.length > 0 ? packet.syncBackDecisions : (packet.syncBackDecision ? [packet.syncBackDecision] : []);
-  return decisions
-    .filter((decision) => decision.status === 'blocked' || decision.status === 'divergent')
-    .map((decision) => blocked('sync_back_divergence', packet.partition, `Sync-back decision ${decision.decisionId} is ${decision.status}.`, 'Inspect sync-back decision divergence before continuing.', [decision.decisionId]));
+function consumableEvidenceRefs(packet: WorkflowGateHardCheckInput): string[] {
+  if (packet.selectedEvidence.source === 'selection_pointer') {
+    if (packet.selectedEvidence.evidenceSet?.status !== 'accepted') {
+      return [];
+    }
+    return activePayloadRefs(packet);
+  }
+  if (packet.selectedEvidence.source === 'candidate_payloads') {
+    return activePayloadRefs(packet);
+  }
+  return [];
 }
+
+function activePayloadRefs(packet: WorkflowGateHardCheckInput): string[] {
+  return packet.selectedEvidence.payloads.filter((payload) => isConsumablePayloadStatus(payload.status) && isPrimaryGateEvidencePayload(payload)).map((payload) => payload.logicalRef);
+}
+
+function isConsumablePayloadStatus(status: string): boolean {
+  return status === 'active';
+}
+
+function isPrimaryGateEvidencePayload(payload: WorkflowGateHardCheckInput['selectedEvidence']['payloads'][number]): boolean {
+  const ref = payload.logicalRef.replace(/\\/g, '/').toLowerCase();
+  const role = payload.artifactRole.toLowerCase();
+  if (ref.startsWith('runs/') || ref.startsWith('artifacts/') || ref.includes('/evidence/artifacts/')) {
+    return false;
+  }
+  if (ref.includes('/test-index-') || ref.endsWith('.log')) {
+    return false;
+  }
+  return !/(command-output|test-index|diagnostic|derived|cache|profile|summary|context-package|acceptance-coverage|review|manager|handoff|collaboration)/.test(role);
+}
+
 
 function authorityChecks(packet: WorkflowGateHardCheckInput): WorkflowGateHardCheck[] {
   const checks: WorkflowGateHardCheck[] = [];

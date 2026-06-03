@@ -230,11 +230,11 @@ function timestamp(value: string): number {
 }
 
 function subagentDispatchReasons(status: SubagentDispatchDiagnosticStatus, blockingOpen: number, failed: number, stale: number, archived: number, superseded: number): string[] {
-  const recoveryHint = 'Archive failed exploratory runs with sdd run archive <run_id> --reason <text>, or rerun the subagent worker to supersede the failed dispatch; subagent evidence still cannot approve high-risk execution, sync-back, or ship.';
+  const recoveryHint = 'Archive failed exploratory runs with sdd run archive <run_id> --reason <text>, or rerun the subagent worker to supersede the failed dispatch; subagent evidence still cannot approve high-risk execution, truth-alignment, or ship.';
   if (status === 'missing') {
     return archived > 0 || superseded > 0
-      ? [`No active subagent dispatch projections block the main workflow; ignored archived=${archived} superseded=${superseded}. Main workflow still owns lifecycle gates, approvals, sync-back, and ship.`]
-      : ['No subagent dispatch projections recorded; main workflow remains unblocked and still owns lifecycle gates, approvals, sync-back, and ship.'];
+      ? [`No active subagent dispatch projections block the main workflow; ignored archived=${archived} superseded=${superseded}. Main workflow still owns lifecycle gates, approvals, truth-alignment, and ship.`]
+      : ['No subagent dispatch projections recorded; main workflow remains unblocked and still owns lifecycle gates, approvals, truth-alignment, and ship.'];
   }
   if (status === 'blocked') {
     return [`${blockingOpen} blocking subagent dispatch(es) are incomplete. Complete, rerun, or archive stale exploratory runs before doctor/ship; do not use partial subagent evidence as approval.`];
@@ -249,8 +249,8 @@ function subagentDispatchReasons(status: SubagentDispatchDiagnosticStatus, block
     return [`Subagent dispatch projection producer is incompatible with ${SUBAGENT_RUNTIME_PRODUCER_VERSION}; refresh the subagent projection before relying on its diagnostic evidence.`];
   }
   return archived > 0 || superseded > 0
-    ? [`Subagent dispatch projections are fresh and non-authoritative; ignored archived=${archived} superseded=${superseded}. Main workflow still owns approvals, sync-back, and ship.`]
-    : ['Subagent dispatch projections are fresh and non-authoritative; main workflow still owns approvals, sync-back, and ship.'];
+    ? [`Subagent dispatch projections are fresh and non-authoritative; ignored archived=${archived} superseded=${superseded}. Main workflow still owns approvals, truth-alignment, and ship.`]
+    : ['Subagent dispatch projections are fresh and non-authoritative; main workflow still owns approvals, truth-alignment, and ship.'];
 }
 
 function normalizeSubagentRelativePath(relativePath: string): string | null {
@@ -280,8 +280,8 @@ function safeAllowedWritePattern(pattern: string): boolean {
     || pattern === '**/*.spec.ts'
     || /(^|\/)\*\*\/\*\.(test|spec)\.ts$/.test(pattern)
     || /(^|\*)\.(test|spec)\.ts$/.test(pattern)
-    || pattern.startsWith('artifacts/')
-    || pattern.startsWith('.sdd/runs/');
+    || /^runs\/[^/]+\/(spec|plan|tasks|verifies|do|test|goal-verify|ship)\/[^/]+\.md$/.test(pattern)
+    || /^runs\/[^/]+\/(spec|plan|tasks|verifies|do|test|goal-verify|ship)\/\*\.md$/.test(pattern);
 }
 
 function matchesWritePattern(relativePath: string, pattern: string): boolean {

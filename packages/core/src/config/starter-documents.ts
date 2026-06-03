@@ -1,10 +1,9 @@
-import { hashDocumentContent, hashTasksContract } from '../sdd-docs/document-hashes.js';
 
 function usesChineseInitDocs(value: string): boolean {
   return value === 'zh-CN';
 }
 
-export function renderInitSpecDocument(branch: string, timestamp: string, docsLanguage: string): string {
+export function renderInitSpecDocument(branch: string, docsLanguage: string): string {
   const zh = usesChineseInitDocs(docsLanguage);
   const title = zh ? '# Spec: Project Onboarding / 项目入门' : '# Spec: Project Onboarding';
   const objectiveLines = zh ? `- User value: 仓库在第一个真实变更前已有可见的 SDD 入口。
@@ -39,8 +38,6 @@ ${title}
 - lifecycle_profile: \`direct\`
 - source_request: \`Created by sdd init\`
 - status: \`draft\`
-- created_at: \`${timestamp}\`
-- updated_at: \`${timestamp}\`
 
 ## 1. Objective / Customer Value
 
@@ -79,7 +76,7 @@ ${story}
 
 - Running background agents.
 - Creating worktrees.
-- Applying sync-back without explicit user approval.
+- Claiming truth-alignment or release approval without accepted runtime evidence.
 
 ## 6. Requirements
 
@@ -131,7 +128,7 @@ ${story}
 `;
 }
 
-export function renderInitPlanDocument(branch: string, timestamp: string, docsLanguage: string): string {
+export function renderInitPlanDocument(branch: string, docsLanguage: string): string {
   const zh = usesChineseInitDocs(docsLanguage);
   const title = zh ? '# Plan: Project Onboarding / 项目入门' : '# Plan: Project Onboarding';
   const background = zh
@@ -160,8 +157,6 @@ ${title}
 - spec_id: \`onboarding\`
 - plan_id: \`onboarding\`
 - branch: \`${branch}\`
-- created_at: \`${timestamp}\`
-- updated_at: \`${timestamp}\`
 
 ## 0.1 Requirement Trace
 
@@ -263,7 +258,7 @@ Explain why \`specs/${branch}/tasks.md\` should be split into the planned task b
 `;
 }
 
-export function renderInitTasksDocument(branch: string, timestamp: string, docsLanguage: string): string {
+export function renderInitTasksDocument(branch: string, docsLanguage: string): string {
   const zh = usesChineseInitDocs(docsLanguage);
   const title = zh ? '# Tasks: Project Onboarding / 项目入门' : '# Tasks: Project Onboarding';
   const boundary = zh
@@ -289,8 +284,6 @@ ${title}
 - branch: \`${branch}\`
 - lifecycle_profile: \`direct\`
 - status: \`draft\`
-- created_at: \`${timestamp}\`
-- updated_at: \`${timestamp}\`
 
 ## 1. Delivery Map
 
@@ -349,7 +342,7 @@ Forbidden scope:
 - Do not create worktrees.
 - Do not start background agents.
 - Do not commit changes.
-- Do not apply sync-back automatically.
+- Do not claim truth-alignment or release approval automatically.
 
 #### Acceptance
 
@@ -391,31 +384,25 @@ ${implementationNotes}
 `;
 }
 
-export function renderInitVerifyDocument(branch: string, timestamp: string, docsLanguage: string, tasksContent: string): string {
+export function renderInitVerifyDocument(branch: string, docsLanguage: string): string {
   const zh = usesChineseInitDocs(docsLanguage);
   const title = zh ? '# Verify: Project Onboarding / 项目入门' : '# Verify: Project Onboarding';
   const purpose = zh
-    ? '这份 verify.md 是从 starter tasks 派生的 verification guidance，不是 runtime evidence，也不替代 `sdd test task|batch|wave` 产生的验证证据。'
-    : 'This verify.md is task-derived verification guidance, not runtime evidence, and it does not replace validation evidence produced by `sdd test task|batch|wave`.';
+    ? '这份 verify.md 是从 starter tasks 派生的 verification guidance，不是 runtime evidence，也不替代 `sdd test <validation_unit_id-or-validation_text>` 产生的验证证据。'
+    : 'This verify.md is task-derived verification guidance, not runtime evidence, and it does not replace validation evidence produced by `sdd test <validation_unit_id-or-validation_text>`.';
   const availability = zh
     ? '在替换真实 spec/plan/tasks 前，只能检查 onboarding scaffold 是否仍然可见且未被误当作已批准实现。'
     : 'Before replacing the real spec/plan/tasks, verification can only inspect that the onboarding scaffold is visible and not mistaken for approved implementation.';
-  const tasksContractHash = hashTasksContract(tasksContent) ?? 'missing';
-  const tasksHash = hashDocumentContent(tasksContent);
   return `---
 template: sdd-init-onboarding-verify-v1
 version: 1.4.0
 contract: sdd-verify-doc-v1
 sdd_managed_starter: true
 branch: ${branch}
-based_on_tasks_contract_hash: ${tasksContractHash}
-based_on_tasks_hash: ${tasksHash}
 author_role: verification-designer
 independent_from_roles:
   - task-planner
   - implementer
-created_at: ${timestamp}
-updated_at: ${timestamp}
 ---
 
 ${title}
@@ -428,18 +415,18 @@ ${purpose}
 
 | Task | Acceptance refs | Validation commands | Required artifacts | Verification availability |
 |---|---|---|---|---|
-| ONBOARDING-1 | AC-1<br>AC-2 | sdd status --branch ${branch}<br>sdd test task ONBOARDING-1 --branch ${branch} | none | ${availability} |
+| ONBOARDING-1 | AC-1<br>AC-2 | sdd status --branch ${branch}<br>sdd test task-ONBOARDING-1 --branch ${branch} | none | ${availability} |
 
 ## 3. Verification Rules
 
-- This starter verify contract does not authorize source changes, validation execution, runtime mutation, sync-back, commit, push, publish, or release.
+- This starter verify contract does not authorize source changes, validation execution, runtime mutation, truth-alignment approval, commit, push, publish, or release.
 - Replace starter spec, plan, tasks, and verify documents with a real branch contract before implementation.
-- Runtime PASS is judged by \`sdd test task <task_id> --branch ${branch}\`, \`sdd test batch <batch_id> --branch ${branch}\`, or \`sdd test wave --branch ${branch}\` consuming the current verify contract; low-level verify remains available for compatibility diagnostics.
+- Runtime PASS is judged by \`sdd test <validation_unit_id-or-validation_text> --branch ${branch}\` consuming the current verify contract; \`sdd test task|batch|wave\` remains available for explicit low-level diagnostics.
 - Re-run \`sdd verifies write --branch ${branch} --force\` only after reviewing changed task expectations.
 
 ## 4. Out of Scope
 
 - This document is not evidence in \`.sdd/runtime.sqlite\`.
-- This document is not a release, ship, or sync-back approval.
+- This document is not a release, ship, or truth-alignment approval.
 `;
 }

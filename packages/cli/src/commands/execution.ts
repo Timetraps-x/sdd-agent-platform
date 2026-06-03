@@ -11,6 +11,7 @@ import { readOption, readPositiveIntegerOption, readRepeatedOptions } from '../o
 import { renderBackgroundExecutorInspection, renderBackgroundExecutorResult, renderForegroundSubagentRunResult, renderResidentWorkerRuntimeClaimResult, renderResidentWorkerRuntimeHeartbeatResult, renderResidentWorkerRuntimeInspection, renderResidentWorkerRuntimeList, renderWaveExecutorInspection, renderWaveExecutorResult } from '../renderers/execution.js';
 import { renderTaskGraphPlan, renderWavePlan } from '../renderers/planning.js';
 import { renderWorktreeIsolationDecision, renderWorktreeLifecycleInspection, renderWorktreeLifecycleRecord } from '../renderers/worktree.js';
+import { isCompactJson, jsonOutput, wantsJson } from '../renderers/json.js';
 
 export interface CliResult {
   exitCode: number;
@@ -113,11 +114,13 @@ export async function handleExecutionCommand(projectRoot: string, command: strin
       timeoutSeconds: readPositiveIntegerOption(rest, '--timeout-seconds') ?? undefined,
       approved: rest.includes('--approved')
     });
+    const json = wantsJson(rest);
     return {
       exitCode: result.status === 'completed' ? 0 : 1,
-      output: rest.includes('--json') || rest.includes('--compact-json') ? JSON.stringify(result, null, rest.includes('--compact-json') ? 0 : 2) : renderForegroundSubagentRunResult(result)
+      output: json ? jsonOutput(isCompactJson(rest) ? summarizeForegroundSubagentRunResult(result) : result, rest) : renderForegroundSubagentRunResult(result)
     };
   }
+
 
   if (command === 'background' && subcommand === 'run') {
     const taskId = rest[0];
@@ -303,4 +306,51 @@ export async function handleExecutionCommand(projectRoot: string, command: strin
   }
 
   return null;
+}
+
+function summarizeForegroundSubagentRunResult(result: Awaited<ReturnType<typeof runForegroundSubagents>>): Record<string, unknown> {
+  return {
+    contract: 'sdd-foreground-subagents-summary-v1',
+    runId: result.runId,
+    branch: result.branch,
+    taskId: result.taskId,
+    status: result.status,
+    message: result.message,
+    summaryRefs: result.summaryRefs,
+    doNotReadUnlessNeededRefs: result.doNotReadUnlessNeededRefs,
+    counts: {
+      agents: result.agents.length,
+      completed: result.agents.filter((agent) => agent.status === 'completed').length,
+      failed: result.agents.filter((agent) => agent.status === 'failed').length,
+      blocked: result.agents.filter((agent) => agent.status === 'blocked').length,
+      issues: result.agents.reduce((sum, agent) => sum + agent.issues.length, 0)
+    },
+    agents: result.agents.map((agent) => ({
+      agent: agent.agent,
+      delegationId: agent.delegationId,
+      artifactPath: agent.artifactPath,
+      status: agent.status,
+      ingestion: agent.ingestion ? {
+        status: agent.ingestion.status,
+        resultStatus: agent.ingestion.resultStatus,
+        issues: agent.ingestion.issues.length,
+        gaps: agent.ingestion.gaps.length
+      } : null,
+      issues: agent.issues.slice(0, 10),
+      digest: agent.digest ? {
+        summary: agent.digest.summary,
+        keyFindings: agent.digest.keyFindings.slice(0, 3),
+        recommendation: agent.digest.recommendation,
+        confidence: agent.digest.confidence,
+        needsMainAgentReview: agent.digest.needsMainAgentReview
+      } : null,
+      digestRef: agent.digestRef,
+      hostInvocation: agent.hostInvocation ? {
+        exitCode: agent.hostInvocation.exitCode,
+        timedOut: agent.hostInvocation.timedOut,
+        stdoutBytes: agent.hostInvocation.stdoutBytes,
+        stderrBytes: agent.hostInvocation.stderrBytes
+      } : null
+    }))
+  };
 }

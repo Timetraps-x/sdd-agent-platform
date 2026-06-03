@@ -54,7 +54,7 @@ test('lifecycle hard gates force full profile for contract and state risks', () 
   assert.equal(result.record.decision.profile, 'full');
   assert.equal(result.record.decision.hard_gate_hits.includes('api_schema_contract'), true);
   assert.equal(result.record.decision.hard_gate_hits.includes('state_machine_concurrency_liveness'), true);
-  assert.equal(result.record.decision.required_stages.includes('verify'), true);
+  assert.equal(result.record.decision.required_stages.includes('test'), true);
 });
 
 test('lifecycle database risk forces full hard gate and human checkpoint', () => {

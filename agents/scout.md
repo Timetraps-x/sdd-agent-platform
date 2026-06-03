@@ -34,7 +34,7 @@ Collect local code context, relevant files, symbols, existing patterns, and unce
 
 ## Output
 
-Write an artifact containing:
+Write stage evidence containing:
 
 ```sdd-result
 contract: sdd-result-v1
@@ -43,7 +43,7 @@ agent: scout
 task: <task-or-none>
 status: PASS | PASS_WITH_GAPS | BLOCKED
 artifacts:
-  - artifacts/scout-<task>.md
+  - .sdd/runs/<branch>/<stage>/scout-<task>.md
 ```
 
 Sections: Summary, Files/Patterns, Evidence, Uncertainties, Suggested Next Reads, Gaps.

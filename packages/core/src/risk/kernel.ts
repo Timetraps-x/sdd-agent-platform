@@ -130,10 +130,10 @@ function requiredStagesForProfile(profile: LifecycleRiskProfile): LifecycleRiskD
     return ['do', 'test'];
   }
   if (profile === 'compact') {
-    return ['tasks', 'verifies', 'do', 'test', 'goal-verify', 'sync-back'];
+    return ['tasks', 'verifies', 'do', 'test', 'goal-verify'];
   }
   if (profile === 'full') {
-    return ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'sync-back'];
+    return ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'ship'];
   }
   if (profile === 'research') {
     return ['spec', 'plan', 'verifies'];
@@ -157,7 +157,7 @@ function requiredEvidenceFor(profile: LifecycleRiskProfile, signals: CodingRiskS
     id: 'phase8-risk:command-evidence',
     acceptanceRef: 'phase8-risk-decision',
     kind: 'command',
-    requiredBefore: 'sync-back',
+    requiredBefore: 'ship',
     refs,
     reasons: uniqueStrings(reasons)
   }];
@@ -221,7 +221,7 @@ function decisionReasons(input: LifecycleRiskDecisionInput, profile: LifecycleRi
 }
 
 function allStages(): LifecycleRiskDecision['requiredStages'] {
-  return ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'sync-back', 'ship'];
+  return ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'ship'];
 }
 
 function uniqueStrings<T extends string>(values: T[]): T[] {

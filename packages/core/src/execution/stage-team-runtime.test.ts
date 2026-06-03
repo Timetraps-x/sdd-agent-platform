@@ -8,7 +8,7 @@ test('stage role results reject lifecycle transition authority fields', () => {
   const result = roleResult({ payload: { final_pass: true } });
 
   assert.throws(() => assertValidStageRoleResult(result), /final_pass/);
-  assert.throws(() => assertValidStageRoleResult({ ...roleResult(), syncBackApproved: true }), /syncBackApproved/);
+  assert.throws(() => assertValidStageRoleResult({ ...roleResult(), truthAlignmentApproved: true }), /truthAlignmentApproved/);
   assert.doesNotThrow(() => assertValidStageRoleResult(roleResult()));
 });
 

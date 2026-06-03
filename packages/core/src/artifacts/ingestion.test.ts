@@ -54,12 +54,50 @@ artifacts:
     assert.equal(first.record.delegationStatus, 'COMPLETED');
     assert.equal(second.valid, true);
     assert.equal(second.duplicate, true);
+    assert.equal(second.record.contentDigest, first.record.contentDigest);
     assert.equal(nextState.delegations[delegation.delegationId].status, 'COMPLETED');
     assert.equal(nextState.artifacts.filter((artifact) => artifact.path === 'artifacts/review-T1.md').length, 1);
     assert.equal(inspection.valid, true);
     assert.equal(inspection.records.length, 1);
     assert.equal(events.some((event) => event.event === 'artifact_ingested'), true);
     assert.equal(events.some((event) => event.event === 'delegation_completed'), true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('ingestArtifactResult allocates a retry attempt for changed terminal artifact content', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-artifact-ingest-retry-'));
+  try {
+    await initProject(root);
+    const state = await createRun(root, { runId: 'run-1' });
+    const delegation = createDelegationRecord({
+      delegationId: 'B-T1-reviewer-001',
+      task: 'T1',
+      agent: 'reviewer',
+      expectedArtifact: 'artifacts/review-T1.md',
+      runMode: 'background'
+    });
+    await writeRunState(root, { ...state, delegations: { [delegation.delegationId]: delegation } });
+    await writeArtifact(root, state.runId, 'review-T1.md', validResultArtifact('reviewer', 'T1', 'PASS', 'artifacts/review-T1.md'));
+
+    const first = await ingestArtifactResult(root, state.runId, { delegationId: delegation.delegationId, artifactPath: 'artifacts/review-T1.md' });
+    await writeArtifact(root, state.runId, 'review-T1.md', `${validResultArtifact('reviewer', 'T1', 'PASS', 'artifacts/review-T1.md')}\nChanged evidence.\n`);
+    const retry = await ingestArtifactResult(root, state.runId, { delegationId: delegation.delegationId, artifactPath: 'artifacts/review-T1.md' });
+    const nextState = await readRunState(root, state.runId);
+    const inspection = await inspectArtifactResultIngestions(root, state.runId);
+
+    assert.equal(first.valid, true);
+    assert.equal(retry.valid, true);
+    assert.equal(retry.duplicate, false);
+    assert.equal(retry.record.delegationId, 'B-T1-reviewer-002');
+    assert.equal(retry.record.retryOf, 'B-T1-reviewer-001');
+    assert.equal(retry.record.replayReason, 'artifact_reingest');
+    assert.notEqual(retry.record.contentDigest, first.record.contentDigest);
+    assert.equal(nextState.delegations['B-T1-reviewer-001'].status, 'COMPLETED');
+    assert.equal(nextState.delegations['B-T1-reviewer-002'].status, 'COMPLETED');
+    assert.equal(nextState.delegations['B-T1-reviewer-002'].retryOf, 'B-T1-reviewer-001');
+    assert.deepEqual(inspection.records.map((record) => record.delegationId), ['B-T1-reviewer-001', 'B-T1-reviewer-002']);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

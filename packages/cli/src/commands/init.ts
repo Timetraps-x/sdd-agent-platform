@@ -3,6 +3,7 @@ import { readAiToolSelection } from '../args.js';
 import { readOption } from '../options.js';
 import { jsonOutput, wantsJson } from '../renderers/json.js';
 import { renderInitResult } from '../renderers/workflow.js';
+import { readRuntimeSkillImportArgs } from '../skill-import-args.js';
 
 export interface CliResult {
   exitCode: number;
@@ -20,7 +21,11 @@ export async function handleInitCommand(projectRoot: string, command: string | u
   const aiTool = readAiToolSelection(initArgs, true);
   const branch = readOption(initArgs, '--branch') ?? undefined;
   const scaffoldDocuments = initArgs.includes('--no-scaffold-docs') ? false : initArgs.includes('--scaffold-docs') || branch !== undefined;
-  const result = await initProject(projectRoot, { force, aiTool, branch, scaffoldDocuments });
+  const skillImportArgs = readRuntimeSkillImportArgs(initArgs);
+  if (skillImportArgs.error) {
+    return { exitCode: 2, error: skillImportArgs.error };
+  }
+  const result = await initProject(projectRoot, { force, aiTool, branch, scaffoldDocuments, skillImports: skillImportArgs.requests });
   const json = wantsJson(initArgs);
   return {
     exitCode: 0,

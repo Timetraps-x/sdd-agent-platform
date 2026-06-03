@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { validTaskMarkdown } from '../test-support/fixtures.js';
-import { hashTasksContract } from './document-hashes.js';
+import { hashNormalizedMarkdownContent, hashTasksContract, normalizeMarkdownContentV1 } from './document-hashes.js';
 import { inspectSddTask } from './task-inspection.js';
 import { parseSddBranch, parseSddTasksMarkdown } from './task-parser.js';
 import { renderTaskGapReport } from './task-rendering.js';
@@ -65,6 +65,73 @@ None yet.
   assert.deepEqual(model.tasks[0].risk, ['parser boundary']);
   assert.match(model.tasks[0].boundary ?? '', /Only parse Markdown metadata/);
   assert.deepEqual(model.tasks[0].acceptance, ['Task metadata is structured.', 'Boundary is retained.']);
+});
+
+test('parseSddTasksMarkdown stops companion sections at level-two task headings', () => {
+  const markdown = `# Tasks
+
+## T1: First task
+
+\`\`\`sdd-task
+id: T1
+status: pending
+wave: 1
+depends_on: []
+affected_files:
+  - packages/app/login.ts
+change_surface: backend_only
+validation_timing: task_end
+requires_verify_before_next: true
+validation:
+  - npm test
+risk: []
+\`\`\`
+
+#### Boundary
+
+Only T1.
+
+#### Acceptance
+
+- T1 passes.
+
+#### Implementation Notes
+
+Keep T1 narrow.
+
+## T2: Second task
+
+T2 introduction must not be parsed as T1 notes.
+
+\`\`\`sdd-task
+id: T2
+status: pending
+wave: 1
+depends_on: [T1]
+affected_files:
+  - packages/core/src/index.ts
+change_surface: backend_only
+validation_timing: task_end
+requires_verify_before_next: true
+validation:
+  - npm test
+risk: []
+\`\`\`
+
+#### Boundary
+
+Only T2.
+
+#### Acceptance
+
+- T2 passes.
+`;
+  const model = parseSddTasksMarkdown(markdown, { tasksPath: 'specs/master/tasks.md' });
+
+  assert.equal(model.gaps.length, 0);
+  assert.equal(model.tasks[0].source.heading, 'T1: First task');
+  assert.equal(model.tasks[0].implementationNotes, 'Keep T1 narrow.');
+  assert.equal(model.tasks[0].implementationNotes?.includes('T2 introduction'), false);
 });
 
 test('parseSddTasksMarkdown blocks backend build validation for frontend-only tasks', () => {
@@ -168,6 +235,61 @@ Stay in parser scope.
   const changed = base.replace('validation_batch: batch-a', 'validation_batch: batch-b');
 
   assert.notEqual(hashTasksContract(base), hashTasksContract(changed));
+});
+
+test('normalizeMarkdownContentV1 applies conservative formatting normalization', () => {
+  const base = `---
+contract: sdd-spec-doc-v1
+based_on_spec_hash: legacy
+created_at: 2026-01-01T00:00:00.000Z
+---
+
+# Spec   
+
+<!-- standalone comment -->
+
+- keep list order
+  - keep indentation
+
+\`\`\`md
+<!-- keep fenced comment -->   
+based_on_spec_hash: keep-in-code
+\`\`\`
+`;
+  const equivalent = `﻿---\r\ncontract: sdd-spec-doc-v1\r\nbased_on_spec_hash: changed\r\nupdated_at: 2026-01-02T00:00:00.000Z\r\n---\r\n\r\n# Spec\t\r\n\r\n\r\n<!-- standalone comment -->\r\n\r\n- keep list order\r\n  - keep indentation\r\n\r\n\`\`\`md\r\n<!-- keep fenced comment -->   \r\nbased_on_spec_hash: keep-in-code\r\n\`\`\`\r\n`;
+
+  assert.equal(normalizeMarkdownContentV1(base), normalizeMarkdownContentV1(equivalent));
+  assert.match(normalizeMarkdownContentV1(base), /<!-- keep fenced comment -->   /);
+  assert.doesNotMatch(normalizeMarkdownContentV1(base), /standalone comment/);
+});
+
+test('spec and plan contract hashes ignore runtime metadata and formatting noise only', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-normalized-contract-hash-'));
+  try {
+    const branchDir = path.join(root, 'specs', 'feature');
+    await mkdir(branchDir, { recursive: true });
+    const spec = '# Spec\n\nInitial requirement.\n';
+    const plan = '# Plan\n\nInitial plan.\n';
+    await writeFile(path.join(branchDir, 'spec.md'), spec, 'utf8');
+    await writeFile(path.join(branchDir, 'plan.md'), plan, 'utf8');
+    await writeFile(path.join(branchDir, 'tasks.md'), validTaskMarkdown('T1', []), 'utf8');
+    const base = await parseSddBranch(root, 'feature');
+
+    await writeFile(path.join(branchDir, 'spec.md'), `---\nbased_on_spec_hash: ignored\nupdated_at: now\n---\n\n# Spec  \n\n\nInitial requirement.\n\n<!-- runtime note -->\n`, 'utf8');
+    await writeFile(path.join(branchDir, 'plan.md'), `# Plan\n\nbased_on_plan_hash: ignored\n\nInitial plan.\n`, 'utf8');
+    const normalizedOnly = await parseSddBranch(root, 'feature');
+
+    await writeFile(path.join(branchDir, 'spec.md'), '# Spec\n\nChanged requirement.\n', 'utf8');
+    const changed = await parseSddBranch(root, 'feature');
+
+    assert.notEqual(normalizedOnly.documents.specHash, base.documents.specHash);
+    assert.equal(normalizedOnly.documents.specContractHash, base.documents.specContractHash);
+    assert.equal(normalizedOnly.documents.planContractHash, base.documents.planContractHash);
+    assert.notEqual(changed.documents.specContractHash, base.documents.specContractHash);
+    assert.notEqual(hashNormalizedMarkdownContent('# Spec\n\nChanged requirement.\n'), hashNormalizedMarkdownContent(spec));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('parseSddBranch separates raw doc hash from semantic tasks contract hash', async () => {

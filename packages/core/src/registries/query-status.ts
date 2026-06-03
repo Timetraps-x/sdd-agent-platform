@@ -54,9 +54,9 @@ const QUERY_STATUS_SURFACES: QueryStatusSurface[] = [
     id: 'run_inspect',
     command: 'sdd run inspect <run_id>',
     responsibility: 'Inspect one run as execution evidence.',
-    includes: ['run state', 'recent events', 'artifacts', 'artifact ingestions', 'validation', 'sync-back proposal', 'task-run evidence'],
+    includes: ['run state', 'recent events', 'artifacts', 'artifact ingestions', 'validation', 'truth-alignment state', 'task-run evidence'],
     excludes: ['project-wide health audit', 'branch route recommendation'],
-    nextActionRule: 'Point to evidence inspection, verify, or sync-back based on run state.'
+    nextActionRule: 'Point to evidence inspection, test, goal-verify, or ship based on run state.'
   },
   {
     id: 'debug',

@@ -7,7 +7,7 @@ import { contextBudgetForProfile, type ContextBudget, type ContextProfile } from
 import { contextSourceRefForAbsolutePath, contextSourceRefForProjectPath, uniqueContextSourceRefs } from './source-refs.js';
 import type { ContextSourceRef } from './source-refs.js';
 
-export type ContextBuildMode = 'do' | 'verify' | 'sync-back' | 'doctor';
+export type ContextBuildMode = 'do' | 'verify' | 'doctor';
 export type ContextBuildRole = 'default' | 'implementer' | 'reviewer' | 'validator' | 'context-curator';
 
 export interface ContextBuildPackage {
@@ -254,9 +254,6 @@ function contextMustReadRefs(mode: ContextBuildMode, role: ContextBuildRole, doc
   if (mode === 'verify') {
     return [docs[0], ...artifacts];
   }
-  if (mode === 'sync-back') {
-    return [docs[0], ...affected];
-  }
   return [docs[0]];
 }
 
@@ -307,10 +304,7 @@ function contextNextCommands(taskId: string, branch: string, mode: ContextBuildM
     return [`sdd do task ${taskId} --branch ${branch}`];
   }
   if (mode === 'verify') {
-    return [`sdd test task ${taskId} --branch ${branch}`, `sdd evidence summary <run_id> --task ${taskId} --json`];
-  }
-  if (mode === 'sync-back') {
-    return [`sdd sync-back inspect --branch ${branch} --task ${taskId}`];
+    return [`sdd test task-${taskId} --branch ${branch}`, `sdd evidence summary <run_id> --task ${taskId} --json`];
   }
   const agentSuffix = agent ? ` --agent ${agent}` : '';
   return [`sdd doctor fast --branch ${branch}`, `sdd context build --task ${taskId} --branch ${branch} --mode verify${agentSuffix} --json`];

@@ -10,7 +10,7 @@
 
 ## Current execution note
 
-The PHASE8-* task list below records the completed runtime convergence foundation. Active post-foundation Phase 8 work is tracked in `phase8.3-tasks.md` through `phase8.19-tasks.md`: 8.3-8.12 covers professional capability runtime, workflow UX, memory authority, and task-centric evidence; 8.13-8.18 covers workflow ownership, semantic hashes, durable gaps, agent-team/advisor substrate, hybrid gates, validation waves, migration, and Phase 9 readiness; 8.19 covers `/sdd:tasks -> /sdd:do -> /sdd:test` sequential accumulate and batch validation orchestration. Do not reuse the completed PHASE8-* tasks as the execution boundary for the newer 8.x sequence.
+The PHASE8-* task list below records the completed runtime convergence foundation. Active post-foundation Phase 8 work is tracked in `phase8.3-tasks.md` through `phase8.19-tasks.md`: 8.3-8.12 covers professional capability runtime, workflow UX, memory authority, and task-centric evidence; 8.13-8.18 covers workflow ownership, semantic hashes, durable gaps, agent-team/advisor substrate, hybrid gates, validation waves, migration, and Phase 10 readiness; 8.19 covers `/sdd:tasks -> /sdd:do -> /sdd:test` sequential accumulate and batch validation orchestration. Do not reuse the completed PHASE8-* tasks as the execution boundary for the newer 8.x sequence.
 
 ## Delivery Map
 
@@ -21,7 +21,7 @@ The PHASE8-* task list below records the completed runtime convergence foundatio
 | 3 | Unified test evidence user path | PHASE8-5 |
 | 4 | Stage handoff and workflow state convergence | PHASE8-6, PHASE8-7 |
 | 5 | Work units, subagents, and context offload | PHASE8-8, PHASE8-9, PHASE8-10 |
-| 6 | Final integration and Phase 9 code graph handoff | PHASE8-11, PHASE8-12 |
+| 6 | Final integration and Phase 10 code graph handoff | PHASE8-11, PHASE8-12 |
 
 ## Wave Plan
 
@@ -33,7 +33,7 @@ Wave 2: produce lifecycle risk decisions and compare against legacy signals befo
 Wave 3: unify /sdd:test result while preserving low-level verify compatibility.
 Wave 4: add stage/handoff state first as observable projection, then derive next command.
 Wave 5: add work units/subagent/context offload without giving subagents lifecycle authority.
-Wave 6: finalize integration and prepare Phase 9 code graph handoff without implementing graph providers.
+Wave 6: finalize integration and prepare Phase 10 code graph handoff without implementing graph providers.
 ```
 
 ## PHASE8-1 — Add Phase 8 contract foundation
@@ -97,7 +97,7 @@ Add Phase 8 contract types and export boundaries only. Do not wire new models in
 
 #### Acceptance
 
-- Contract types exist for coding facts, coding risk, lifecycle risk decision, stage run, workflow handoff, work unit, subagent definition/dispatch/result, context load/offload, unified test evidence, model-produced artifacts, and Phase 9 graph extension boundaries.
+- Contract types exist for coding facts, coding risk, lifecycle risk decision, stage run, workflow handoff, work unit, subagent definition/dispatch/result, context load/offload, unified test evidence, model-produced artifacts, and Phase 10 graph extension boundaries.
 - Lifecycle risk decision type contains no agent, team, or subagent selection fields.
 - Public subpath strategy remains domain-level and does not restore root `@sdd-agent-platform/core` barrel imports.
 
@@ -821,7 +821,7 @@ Add integration points for recording foreground/background dispatches and consum
 
 Keep subagent host invocation swappable; this task defines platform-side runtime semantics.
 
-## PHASE8-11 — Prepare Phase 9 code graph handoff
+## PHASE8-11 — Prepare Phase 10 code graph handoff
 
 ```sdd-task
 id: PHASE8-11
@@ -835,9 +835,9 @@ acceptance_refs:
   - AC-21
 plan_refs:
   - "§12 Alternatives considered"
-  - "§18.7 Phase 9 code graph handoff"
+  - "§18.7 Phase 10 code graph handoff"
 affected_files:
-  - specs/master/phase9-spec.md
+  - specs/master/phase10-spec.md
   - specs/master/phase8-plan.md
   - specs/master/phase8-tasks.md
   - docs/architecture/
@@ -866,17 +866,17 @@ required_artifacts:
 
 #### Boundary
 
-Document Phase 9 code graph scope and extension points. Do not implement code graph providers, graph caches, graph projections, or graph-consuming gates in Phase 8.
+Document Phase 10 code graph scope and extension points. Do not implement code graph providers, graph caches, graph projections, or graph-consuming gates in Phase 8.
 
 #### Acceptance
 
-- Phase 9 handoff identifies code graph goals, inputs, outputs, and likely consumers after Phase 8 stabilization.
+- Phase 10 handoff identifies code graph goals, inputs, outputs, and likely consumers after Phase 8 stabilization.
 - Phase 8 runtime contracts remain absent-safe when graph signals are missing.
 - No Phase 8 command, status, doctor, ship, sync-back, or `/sdd:test` gate depends on code graph signals.
 
 #### Definition of Done
 
-- Phase 9 handoff document exists or architecture docs clearly capture the deferred scope.
+- Phase 10 handoff document exists or architecture docs clearly capture the deferred scope.
 - Review confirms graph implementation is not part of Phase 8.
 - Build/typecheck pass after documentation and reference updates.
 
@@ -959,7 +959,7 @@ required_artifacts:
 
 #### Boundary
 
-Finalize integration and documentation. Do not implement Phase 9 code graph providers. Do not remove compatibility commands unless all planned compatibility gates pass.
+Finalize integration and documentation. Do not implement Phase 10 code graph providers. Do not remove compatibility commands unless all planned compatibility gates pass.
 
 #### Acceptance
 
@@ -995,7 +995,7 @@ Phase 8 tasks are implementation tasks for the SDD agent platform runtime. They 
 
 - Every Phase 8 spec acceptance criterion AC-1 through AC-22 is mapped to at least one task.
 - Tasks preserve dependency order from contract foundation to final integration.
-- Risk, context, subagent, workflow handoff, unified test evidence, and Phase 9 graph handoff work are separated enough to avoid concept mixing.
+- Risk, context, subagent, workflow handoff, unified test evidence, and Phase 10 graph handoff work are separated enough to avoid concept mixing.
 - Main workflow preservation is explicit through projection-first and observe/compare/enforce migration.
 
 ## Definition of Done
@@ -1057,7 +1057,7 @@ Before `/sdd:do` starts implementation, the relevant Phase 8 tasks must apply th
 - PHASE8-9 must define thresholds for `normal`, `elevated`, `high`, and `overloaded` and map them to inline, summarize, dispatch-subagent, or block-for-curation outcomes.
 - PHASE8-9 must avoid repeated full scans when input hashes prove inputs unchanged.
 
-### Phase 9 code graph handoff requirements
+### Phase 10 code graph handoff requirements
 
 - PHASE8-11 must document code graph as Phase 9 scope, including expected changed refs, exported/public API refs, reverse import fanout, impacted tests, confidence, reasons, and cache invalidation inputs.
 - PHASE8-11 must confirm Phase 8 gates are absent-safe when graph signals are missing.
@@ -1072,4 +1072,4 @@ Before `/sdd:do` starts implementation, the relevant Phase 8 tasks must apply th
 
 ### Validation additions
 
-Each affected task should add focused tests for the hardening rule it implements. PHASE8-12 must include a final review confirming projection envelope, stale detection, risk matrix, state transitions, evidence judgment, context scoring, Phase 9 graph handoff, and LLM boundary behavior are covered by tests or documented blockers.
+Each affected task should add focused tests for the hardening rule it implements. PHASE8-12 must include a final review confirming projection envelope, stale detection, risk matrix, state transitions, evidence judgment, context scoring, Phase 10 graph handoff, and LLM boundary behavior are covered by tests or documented blockers.

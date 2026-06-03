@@ -13,7 +13,7 @@ import { parseSddBranch } from '../sdd-docs/task-parser.js';
 import { routeSddTask } from '../router/route-sdd-task.js';
 import { buildAgentExecutionRecord, writeAgentExecutionRecord } from './agent-execution-records.js';
 import { invokeClaudeCodeSubagentHost, type HostInvocationCommandOptions, type HostInvocationResult } from './host-invocation.js';
-import { getRunRelativeArtifactPath, toArtifactRootRelativePath } from '../runtime-paths.js';
+import { toBranchStageEvidenceRef, toEvidencePayloadFileName } from '../runtime-paths.js';
 import { recordRuntimeProjection } from '../storage/runtime-store.js';
 import { recordSubagentDispatchProjection, recordSubagentResultProjection } from '../subagents/runtime.js';
 import type { SubagentDispatch, SubagentResult } from '../subagents/contracts.js';
@@ -122,7 +122,7 @@ export async function runForegroundSubagents(projectRoot: string, options: Foreg
 
   const slots = agents.map((agent, index) => {
     const delegationId = `F-${options.taskId}-${safeToken(agent)}-${String(index + 1).padStart(3, '0')}`;
-    const expectedArtifact = getRunRelativeArtifactPath(toArtifactRootRelativePath(`artifacts/${safeToken(agent)}-${options.taskId}-${String(index + 1).padStart(3, '0')}.md`));
+    const expectedArtifact = toBranchStageEvidenceRef(branch, 'do', `${safeToken(agent)}-${options.taskId}-${String(index + 1).padStart(3, '0')}.md`);
     return { agent, delegationId, expectedArtifact };
   });
 
@@ -342,7 +342,7 @@ function buildHostFailureDigest(taskId: string, agent: string, delegationId: str
 
 async function readArtifactText(projectRoot: string, runId: string, artifactPath: string): Promise<string> {
   try {
-    return await readArtifact(projectRoot, runId, toArtifactRootRelativePath(artifactPath));
+    return await readArtifact(projectRoot, runId, toEvidencePayloadFileName(artifactPath));
   } catch {
     return '';
   }

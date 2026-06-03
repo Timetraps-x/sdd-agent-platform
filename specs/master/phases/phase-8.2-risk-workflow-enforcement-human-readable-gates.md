@@ -10,8 +10,8 @@ Phase 8.2 是 Phase 8 coding runtime convergence 的风险工作流一致性修�
 
 - depends_on: Phase 8.1 Verifies-Centered Lifecycle and Agent-Team Separation
 - depends_on: `specs/master/phase8.1-risk-workflow-matrix-report.md`
-- blocks: Phase 9 code graph signal slices that consume lifecycle/risk decisions
-- required_by: Phase 9 graph-driven impact/risk signal automation
+- blocks: Phase 10 code graph signal slices that consume lifecycle/risk decisions
+- required_by: Phase 10 graph-driven impact/risk signal automation
 
 ## 3. 范围
 

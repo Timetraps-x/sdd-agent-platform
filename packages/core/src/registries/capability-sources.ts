@@ -10,7 +10,7 @@ import type {
 const FORBIDDEN_RUNTIME_AUTHORITY = [
   'lifecycle gate authority',
   'stage completion decision',
-  'sync-back apply decision',
+  'truth-alignment approval',
   'ship readiness pass',
   'permission escalation'
 ];

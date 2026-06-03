@@ -42,4 +42,4 @@ Required sections: Status, Commands Run, Acceptance Mapping, Evidence, Gaps, Rec
 
 ## Success criteria
 
-Validation outcome is traceable to acceptance criteria and safe for sync-back or gap handling.
+Validation outcome is traceable to acceptance criteria and safe for truth alignment, evidence selection, or gap handling.

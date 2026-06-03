@@ -42,7 +42,6 @@ export interface UnifiedTestEvidenceRun {
   commands: TestCommandEvidence[];
   acceptanceCoverage: AcceptanceEvidenceCoverage[];
   capabilityEvidence: CapabilityEvidenceClassification[];
-  syncBackReady: boolean;
   gaps: string[];
   next: string;
   generatedAt: string;

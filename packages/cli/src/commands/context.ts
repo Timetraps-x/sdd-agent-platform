@@ -38,7 +38,7 @@ export async function handleContextCommand(projectRoot: string, command: string 
     if (!taskId || !mode) {
       return {
         exitCode: 2,
-        error: 'Usage: sdd context build --task <task_id> --mode do|verify|sync-back|doctor [--agent <agent>] [--branch <branch>] [--profile brief|normal|forensic] [--json|--compact-json]'
+        error: 'Usage: sdd context build --task <task_id> --mode do|verify|doctor [--agent <agent>] [--branch <branch>] [--profile brief|normal|forensic] [--json|--compact-json]'
       };
     }
     const contextPackage = await buildContextBuildPackage(projectRoot, {

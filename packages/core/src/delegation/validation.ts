@@ -1,5 +1,5 @@
 import { DELEGATION_LIVENESS_CONTRACT, DELEGATION_LIVENESS_VERSION } from '../contracts.js';
-import { toArtifactRootRelativePath } from '../runtime-paths.js';
+import { normalizeStageEvidenceOrLegacyArtifactRef } from '../runtime-paths.js';
 import { validateSddResultArtifact } from '../artifacts/sdd-result.js';
 import type { DelegationRecord, DelegationStatus } from './model.js';
 
@@ -17,7 +17,7 @@ export interface DelegationValidationReport {
   issues: ContractValidationIssue[];
 }
 
-export function createDelegationRecord(input: { delegationId: string; task: string; agent: string; expectedArtifact: string; runMode?: DelegationRecord['runMode']; blocking?: boolean; requiredForPhaseExit?: boolean; startedAt?: string; timeoutSeconds?: number; status?: DelegationStatus }): DelegationRecord {
+export function createDelegationRecord(input: { delegationId: string; task: string; agent: string; expectedArtifact: string; runMode?: DelegationRecord['runMode']; blocking?: boolean; requiredForPhaseExit?: boolean; startedAt?: string; timeoutSeconds?: number; status?: DelegationStatus; attempt?: number; retryOf?: string | null; replayReason?: DelegationRecord['replayReason'] }): DelegationRecord {
   return {
     contract: DELEGATION_LIVENESS_CONTRACT,
     version: DELEGATION_LIVENESS_VERSION,
@@ -33,7 +33,10 @@ export function createDelegationRecord(input: { delegationId: string; task: stri
     timeoutSeconds: input.timeoutSeconds ?? 900,
     expectedArtifact: input.expectedArtifact,
     terminalEventRequired: true,
-    terminalEventAt: null
+    terminalEventAt: null,
+    attempt: input.attempt,
+    retryOf: input.retryOf ?? null,
+    replayReason: input.replayReason ?? null
   };
 }
 
@@ -105,9 +108,9 @@ function validateDelegationShape(delegation: DelegationRecord): ContractValidati
 
 function validateRunRelativeArtifactReference(value: string, issues: ContractValidationIssue[], field = 'artifacts'): void {
   try {
-    toArtifactRootRelativePath(value);
+    normalizeStageEvidenceOrLegacyArtifactRef(value);
   } catch (error) {
-    issues.push(contractIssue(field, messageFromError(error), 'Use run-relative artifacts/<file> paths that stay under the run artifact directory.'));
+    issues.push(contractIssue(field, messageFromError(error), 'Use repo-relative .sdd/runs/<branch>/<stage>/*.md stage evidence refs for new delegation evidence.'));
   }
 }
 

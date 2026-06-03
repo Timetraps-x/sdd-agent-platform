@@ -29,7 +29,7 @@ function resultSentenceForRoute(decision: AgentRouterDecision): string {
   if (decision.lifecycleGate === 'direct') {
     return 'Routed through the direct workflow.';
   }
-  if (decision.lifecycleGate === 'review-before-sync-back') {
+  if (decision.lifecycleGate === 'review-before-ship') {
     return 'Routed; validation can run and release readiness may need review.';
   }
   return 'Routed with a lifecycle checkpoint.';

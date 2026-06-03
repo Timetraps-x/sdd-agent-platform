@@ -1,5 +1,5 @@
 import type { FanInEvidenceSetRecord, LlmAdvisorAssessmentRecord } from '../execution/stage-team-runtime.js';
-import type { RuntimeDurableGapRecord, RuntimeSyncBackDecisionRecord } from '../storage/runtime-store.js';
+import type { RuntimeDurableGapRecord, RuntimeResolvedEvidenceSelection } from '../storage/runtime-store.js';
 import type { LatestEligibleRunSelection } from '../workflow-state/latest-eligible-run.js';
 import type { WorkflowDependencyBlocker } from '../workflow-state/dependencies.js';
 import type { WorkflowAffectedFileConflict } from '../workflow-state/affected-file-conflicts.js';
@@ -8,7 +8,7 @@ import type { SddTaskModel } from '../sdd-docs/task-parser.js';
 export type WorkflowGateStatus = 'PASS' | 'WARN' | 'BLOCKED' | 'HUMAN_REQUIRED' | 'ADVISORY_ONLY';
 export type WorkflowGateHardCheckSeverity = 'info' | 'warning' | 'blocked';
 export type WorkflowGateAdvisorSummaryStatus = 'none' | 'low_concern' | 'medium_concern' | 'high_concern' | 'invalid';
-export type WorkflowGateDecisionKind = 'test' | 'validation_wave' | 'review_gate' | 'sync_back' | 'ship' | 'stage_transition';
+export type WorkflowGateDecisionKind = 'test' | 'validation_wave' | 'review_gate' | 'ship' | 'stage_transition';
 
 export type WorkflowGateHardCheckCode =
   | 'schema_health_unavailable'
@@ -21,10 +21,12 @@ export type WorkflowGateHardCheckCode =
   | 'missing_payload'
   | 'digest_drift'
   | 'missing_required_artifact'
+  | 'missing_evidence_selection'
+  | 'non_consumable_evidence'
+  | 'non_primary_evidence'
   | 'validation_failure'
   | 'dependency_blocker'
   | 'authority_violation'
-  | 'sync_back_divergence'
   | 'affected_file_conflict'
   | 'durable_gap_blocking';
 
@@ -73,10 +75,9 @@ export interface WorkflowGateEvidencePacket {
   durableGaps: RuntimeDurableGapRecord[];
   dependencyBlockers: WorkflowDependencyBlocker[];
   affectedFileConflicts: WorkflowAffectedFileConflict[];
-  syncBackDecision: RuntimeSyncBackDecisionRecord | null;
-  syncBackDecisions: RuntimeSyncBackDecisionRecord[];
   fanInEvidenceSets: FanInEvidenceSetRecord[];
   advisorAssessments: LlmAdvisorAssessmentRecord[];
+  selectedEvidence: RuntimeResolvedEvidenceSelection;
   canonicalEvidenceRefs: string[];
   requiredArtifactRefs: string[];
   artifactPayloadHealth: WorkflowGateArtifactPayloadHealth[];

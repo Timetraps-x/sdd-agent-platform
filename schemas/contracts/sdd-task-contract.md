@@ -50,7 +50,7 @@ Allowed and forbidden implementation scope.
 
 #### Implementation Notes
 
-Reserved for sync-back proposal references or user-approved notes.
+Reserved for truth-reconciliation evidence references or user-approved notes.
 ```
 
 ## Rules

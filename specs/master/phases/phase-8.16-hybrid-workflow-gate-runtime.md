@@ -25,7 +25,7 @@ Phase 8.16 建立 hybrid workflow-gate runtime：确定性 hard checks 负责机
 - 不执行 semantic writeback apply。
 - 不让 LLM 或 agent-team 成为 final decision owner。
 - 不改变 specs 文档内容。
-- 不实现 Phase 9 code graph signals。
+- 不实现 Phase 10 code graph signals。
 
 ## 5. 交付物
 

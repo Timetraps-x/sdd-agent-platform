@@ -12,9 +12,10 @@ import { buildTeamModePolicy, resolveTeamModeActivation } from './team-mode.js';
 import { matchRoutingRules } from './routing-rules.js';
 import { chooseRecommendedProfile, deriveAllowedProfiles, toAgentProfileId } from './profile-resolution.js';
 import { adapterMappingForProfile, buildAgentCapabilityRouteDecision, buildRejectedProfiles, buildToolPermissionSpec, modelPolicyForProfile, quarantineWarningsForSources, routeCategory, routeRegistrySources, selectRequiredSkillCapabilities } from './route-projection.js';
-import { lifecycleAutonomyCeilingFromDecision, ensureLifecycleRiskDecision } from '../orchestration/runtime.js';
+import { lifecycleAutonomyCeilingFromDecision, resolveStageLocalLifecycleRiskDecision } from '../orchestration/runtime.js';
 import { taskAutonomyCeiling } from './risk-policy.js';
 import { evaluateTaskWorkflowGate } from '../risk.js';
+import { bindStageRouteForModel, recordStageRouteBindingProjection, type StageRouteBinding } from './stage-route-binding.js';
 import { nextDependencyTaskId, resolveTaskDependencyReadiness } from '../workflow-state/dependencies.js';
 import { selectLatestEligibleRunsByTask, type LatestEligibleRunSelection } from '../workflow-state/latest-eligible-run.js';
 import { readAllRunStates } from '../run-state/run-state.js';
@@ -56,49 +57,59 @@ export async function routeSddTask(projectRoot: string, options: { taskId: strin
   const context = await resolveSddContext(projectRoot, { branch: options.branch, branchSource: options.branch ? 'cli_option' : undefined });
   const branch = context.partition;
   const model = await parseSddBranch(projectRoot, branch);
+  const binding = await bindStageRouteForModel(projectRoot, { branch, model, entry: 'sdd:do', userText: options.taskId });
+  await recordStageRouteBindingProjection(projectRoot, binding);
+  const routedTaskId = binding.status === 'bound' && binding.targetId ? binding.targetId : options.taskId;
   const states = await readAllRunStates(projectRoot);
   const runtimeByTask = latestRuntimeTaskStates(selectLatestEligibleRunsByTask({ states, model, partition: branch, currentGitBranch: context.currentGitBranch }), states);
   profileSpans.push(runtimeProfileSpan('document_parse', branchStart));
-  const cacheKey = routeCacheKey({ taskId: options.taskId, branch, agent: options.agent ?? null, teamModeActivation: resolveTeamModeActivation(options, 'auto'), approved: options.approved, documents: model.documents });
+  const cacheKey = routeCacheKey({ taskId: routedTaskId, branch, agent: options.agent ?? null, teamModeActivation: resolveTeamModeActivation(options, 'auto'), approved: options.approved, documents: model.documents });
   const cachedDecision = options.cache ? await readRouteCache<AgentRouterDecision>(projectRoot, cacheKey) : null;
   if (cachedDecision) {
     return {
       ...cachedDecision,
+      taskId: routedTaskId,
+      stageRouteBinding: binding,
       cache: { contract: ROUTE_CACHE_CONTRACT_VERSION, key: cacheKey, status: 'hit', source: 'content_addressed_derived_route', authoritative: false },
       profile: options.profile ? [...(cachedDecision.profile ?? []), runtimeProfileSpan('route_total', routeStart, routeStartedAt)] : undefined
     };
   }
   const computeStart = Date.now();
-  const inspected = inspectSddTask(model, options.taskId);
+  const inspected = inspectSddTask(model, routedTaskId);
   const task = inspected.task;
   const blockingGap = inspected.gaps.find((gap) => gap.severity === 'blocking');
   const matchedRules = task && !blockingGap ? matchRoutingRules(task, registry) : [];
   const profileSelection = task && !blockingGap ? deriveAllowedProfiles(task, registry, matchedRules) : { profiles: [], resolvedAliases: [] };
   const delegatedProfile = task && !blockingGap && options.agent ? toAgentProfileId(options.agent, registry) : null;
   const allowedProfiles = delegatedProfile && !profileSelection.profiles.includes(delegatedProfile) ? [...profileSelection.profiles, delegatedProfile] : profileSelection.profiles;
-  const riskDecision = task ? await ensureLifecycleRiskDecision(projectRoot, model, { branch, task }) : null;
-  const workflowGate = evaluateTaskWorkflowGate({ task, taskId: options.taskId, riskDecision, approved: options.approved });
-  const lifecycleBlockedReason = workflowGate.blocksRoute
-    ? workflowGate.primaryReason
-    : null;
-  const dependencyReadiness = task ? resolveTaskDependencyReadiness(model, options.taskId, { runtimeByTask }) : null;
+  const lifecycle = task && binding.status === 'bound' ? await resolveStageLocalLifecycleRiskDecision(projectRoot, model, { branch }) : null;
+  const riskDecision = lifecycle?.decision ?? null;
+  const gateRiskDecision = lifecycle && lifecycle.status !== 'fresh' ? lifecycle.decision : null;
+  const workflowGate = evaluateTaskWorkflowGate({ task, taskId: routedTaskId, riskDecision: gateRiskDecision, approved: options.approved });
+  const lifecycleBlockedReason = lifecycle && lifecycle.status !== 'fresh'
+    ? lifecycle.reasons[0] ?? workflowGate.primaryReason
+    : workflowGate.blocksRoute
+      ? workflowGate.primaryReason
+      : null;
+  const bindingBlockedReason = binding.status === 'bound' ? null : binding.reasons[0] ?? 'Stage route binding did not resolve to an executable target.';
+  const dependencyReadiness = task ? resolveTaskDependencyReadiness(model, routedTaskId, { runtimeByTask }) : null;
   const dependencyBlockedReason = dependencyReadiness?.blockingReasons[0] ?? null;
-  const dependencyTaskId = task ? nextDependencyTaskId(model, options.taskId, { runtimeByTask }) : null;
+  const dependencyTaskId = task ? nextDependencyTaskId(model, routedTaskId, { runtimeByTask }) : null;
   const taskRecommendedProfile = task && !blockingGap && !dependencyBlockedReason && !lifecycleBlockedReason ? chooseRecommendedProfile(task, allowedProfiles, registry, matchedRules) : null;
   const recommendedProfile = dependencyBlockedReason || lifecycleBlockedReason ? null : delegatedProfile ?? taskRecommendedProfile;
   const category = task ? routeCategory(task, blockingGap, allowedProfiles, matchedRules) : 'blocked';
-  const autonomyCeiling = riskDecision ? lifecycleAutonomyCeilingFromDecision(riskDecision) : task ? taskAutonomyCeiling(task) : 'research_before_implementation';
+  const autonomyCeiling = gateRiskDecision ? lifecycleAutonomyCeilingFromDecision(gateRiskDecision) : task ? taskAutonomyCeiling(task) : 'research_before_implementation';
   const requiredCapabilities = task && recommendedProfile ? selectRequiredSkillCapabilities(task, recommendedProfile, registry, matchedRules) : [];
   const sourceCapability = requiredCapabilities[0] ?? null;
   const sourceCapabilityContract = sourceCapability ? registry.skillCapabilities.find((capability) => capability.id === sourceCapability) ?? null : null;
-  const blockedReason = !task ? `Task ${options.taskId} was not found.` : blockingGap?.message ?? dependencyBlockedReason ?? lifecycleBlockedReason;
+  const blockedReason = bindingBlockedReason ?? (!task ? `Task ${routedTaskId} was not found.` : blockingGap?.message ?? dependencyBlockedReason ?? lifecycleBlockedReason);
   const routedCategory = blockedReason ? 'blocked' : category;
   const registrySources = routeRegistrySources(registry, recommendedProfile, requiredCapabilities);
   const adapterMapping = recommendedProfile ? adapterMappingForProfile(registry, recommendedProfile) : null;
   const capabilityDecision = buildAgentCapabilityRouteDecision(task ?? null, routedCategory, autonomyCeiling, registry, capabilityCatalog);
   const decision: AgentRouterDecision = {
     version: AGENT_ROUTER_CONTRACT_VERSION,
-    taskId: options.taskId,
+    taskId: routedTaskId,
     branch,
     category: routedCategory,
     recommendedProfile,
@@ -125,7 +136,8 @@ export async function routeSddTask(projectRoot: string, options: { taskId: strin
     primaryReason: workflowGate.primaryReason,
     requiredArtifacts: task?.requiredArtifacts ?? [],
     blockedReason,
-    nextAction: routeNextAction({ taskId: options.taskId, taskExists: Boolean(task), hasBlockingGap: Boolean(blockingGap), dependencyTaskId, blockedReason, workflowGateNextAction: workflowGate.nextAction, recommendedProfile, requiredCapabilities }),
+    nextAction: routeNextAction({ taskId: routedTaskId, taskExists: Boolean(task), bindingNextAction: stageBindingNextAction(binding), hasBlockingGap: Boolean(blockingGap), dependencyTaskId, blockedReason, workflowGateNextAction: workflowGate.nextAction, recommendedProfile, requiredCapabilities }),
+    stageRouteBinding: binding,
     capabilityDecision,
     registrySources,
     resolvedAliases: profileSelection.resolvedAliases,
@@ -164,6 +176,7 @@ function latestRuntimeTaskStates(selections: LatestEligibleRunSelection[], state
 function routeNextAction(input: {
   taskId: string;
   taskExists: boolean;
+  bindingNextAction: string | null;
   hasBlockingGap: boolean;
   dependencyTaskId: string | null;
   blockedReason: string | null;
@@ -171,6 +184,9 @@ function routeNextAction(input: {
   recommendedProfile: string | null;
   requiredCapabilities: string[];
 }): string {
+  if (input.bindingNextAction) {
+    return input.bindingNextAction;
+  }
   if (!input.taskExists) {
     return `Create or restore task ${input.taskId} before routing.`;
   }
@@ -179,7 +195,7 @@ function routeNextAction(input: {
   }
   if (input.dependencyTaskId) {
     return input.blockedReason?.includes('has not passed required verification')
-      ? `Run sdd test task ${input.dependencyTaskId} before routing ${input.taskId}.`
+      ? `Run sdd test task-${input.dependencyTaskId} before routing ${input.taskId}.`
       : `Run sdd do task ${input.dependencyTaskId} before routing ${input.taskId}.`;
   }
   if (input.workflowGateNextAction) {
@@ -189,4 +205,20 @@ function routeNextAction(input: {
     return `Use ${input.recommendedProfile} with ${input.requiredCapabilities.join(',') || 'no extra capability'} and preserve required artifacts before verify.`;
   }
   return `Declare a routable profile before routing ${input.taskId}.`;
+}
+
+function stageBindingNextAction(binding: StageRouteBinding): string | null {
+  if (binding.status === 'bound') {
+    return null;
+  }
+  if (binding.nextAction === 'route_to_lifecycle_decision') {
+    return 'Run /sdd or /sdd:spec to create or refresh the lifecycle decision, then return to /sdd:do.';
+  }
+  if (binding.nextAction === 'ask_clarification') {
+    return binding.reasons[0] ?? 'Clarify the target task id or task title before running /sdd:do.';
+  }
+  if (binding.nextAction === 'runtime_repair_required') {
+    return binding.reasons[0] ?? 'Repair stale upstream runtime state before running /sdd:do.';
+  }
+  return binding.reasons[0] ?? 'Stage route binding blocked this local entry.';
 }

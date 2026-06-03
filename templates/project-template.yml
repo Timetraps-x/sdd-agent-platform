@@ -23,8 +23,9 @@ editing:
 runtime:
   background_write: false
   worktree_isolation: false
-  sync_back_mode: proposal
-
+  runtime_store: .sdd/runtime.sqlite
+  stage_evidence: .sdd/runs/<branch>/<stage>/*.md
+  truth_alignment_mode: required
 lifecycle:
   decision_required: true
   profiles:

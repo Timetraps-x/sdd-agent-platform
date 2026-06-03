@@ -1,11 +1,13 @@
 import { TASK_RUN_EVIDENCE_CONTRACT_VERSION } from '../contracts.js';
 import { listAgentExecutionRecords as listRuntimeBackedAgentExecutionRecords, listTeamSessionRecords as listRuntimeBackedTeamSessionRecords } from '../execution/agent-execution-records.js';
 import { listResidentWorkerRuntimeRecords as listRuntimeBackedResidentWorkerRuntimeRecords } from '../execution/resident-worker.js';
+import { listRuntimeTestRuns, listRuntimeTestSteps } from '../storage/runtime-store.js';
 import type { ArtifactIndexEntry, InvocationLedgerEntry, RunState, RunStateArtifactIngestionRecord, RunStateWorktreeLifecycleRecord, RunStatus, RunSummary, RuntimeEvent } from './model.js';
 import { readRunEvents } from './events.js';
 import { listInvocationLedgerEntries } from './invocation-ledger.js';
 import { readRunState, summarizeRunState } from './run-state.js';
 import { readTaskEvidenceView, type TaskEvidenceView } from './task-evidence.js';
+import { buildRunDurationBreakdown } from './timing.js';
 
 export interface TaskRunEvidenceGap {
   type: string;
@@ -63,7 +65,6 @@ export interface TaskRunEvidenceContract {
   artifacts: ArtifactIndexEntry[];
   validation: RunState['validation'];
   gaps: TaskRunEvidenceGap[];
-  syncBackProposal: string | null;
   invocationLedger: InvocationLedgerEntry[];
   agentExecutions: AgentExecutionRecordView[];
   teamSessions: TeamSessionRecordView[];
@@ -80,7 +81,6 @@ export interface RunInspection {
   artifactIngestions: RunStateArtifactIngestionRecord[];
   worktrees: RunStateWorktreeLifecycleRecord[];
   validation: RunState['validation'];
-  syncBack: RunState['syncBack'];
   tasks: Record<string, unknown>;
   taskRunEvidence: TaskRunEvidenceContract;
   taskEvidenceView: TaskEvidenceView | null;
@@ -92,19 +92,21 @@ export interface RunInspection {
 
 export async function inspectRun(projectRoot: string, runId: string): Promise<RunInspection> {
   const state = await readRunState(projectRoot, runId);
-  const [events, agentExecutions, teamSessions, workerRuntimes, invocationLedger] = await Promise.all([
+  const [events, agentExecutions, teamSessions, workerRuntimes, invocationLedger, testRuns, testSteps] = await Promise.all([
     readRunEvents(projectRoot, runId),
     listRuntimeBackedAgentExecutionRecords(projectRoot, runId),
     listRuntimeBackedTeamSessionRecords(projectRoot, runId),
     listRuntimeBackedResidentWorkerRuntimeRecords(projectRoot, runId),
-    listInvocationLedgerEntries(projectRoot, runId)
+    listInvocationLedgerEntries(projectRoot, runId),
+    listRuntimeTestRuns(projectRoot, runId),
+    listRuntimeTestSteps(projectRoot, { runId })
   ]);
   const agentExecutionViews = agentExecutions.map((record) => ({ ...record }) as AgentExecutionRecordView);
   const teamSessionViews = teamSessions.map((record) => ({ ...record }) as TeamSessionRecordView);
   const workerRuntimeViews = workerRuntimes.map((record) => ({ ...record }) as ResidentWorkerRuntimeRecordView);
   const taskEvidenceView = state.partition && state.taskId ? await readTaskEvidenceView(projectRoot, { branch: state.partition, taskId: state.taskId }) : null;
   return {
-    summary: summarizeRunState(state),
+    summary: { ...summarizeRunState(state), durationBreakdown: buildRunDurationBreakdown(state, { events, testRuns, testSteps }) },
     state,
     events,
     eventCount: events.length,
@@ -113,7 +115,6 @@ export async function inspectRun(projectRoot: string, runId: string): Promise<Ru
     artifactIngestions: Object.values(state.artifactIngestions ?? {}),
     worktrees: Object.values(state.worktrees ?? {}),
     validation: state.validation,
-    syncBack: state.syncBack,
     taskRunEvidence: buildTaskRunEvidence(state, events, agentExecutionViews, teamSessionViews, workerRuntimeViews, invocationLedger),
     taskEvidenceView,
     tasks: state.tasks,
@@ -142,7 +143,6 @@ function buildTaskRunEvidence(state: RunState, events: RuntimeEvent[], agentExec
     artifacts: state.artifacts,
     validation: state.validation,
     gaps: Object.values(state.tasks).flatMap(extractTaskGaps),
-    syncBackProposal: state.syncBack.proposalPath,
     agentExecutions,
     teamSessions,
     workerRuntimes,

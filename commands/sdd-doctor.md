@@ -17,7 +17,7 @@ Check platform static assets, project configuration, and runtime evidence readin
 
 - Platform asset directories: `commands/`, `agents/`, `workflows/`, `templates/`, `adapters/`, `schemas/`.
 - Static asset contract: `schemas/contracts/doctor-static-assets-contract.md`.
-- Optional runtime evidence under `.sdd/runs/<run_id>/`.
+- Runtime state in `.sdd/runtime.sqlite`, generated entry manifests, and current accepted stage evidence refs/hashes.
 
 ## Lifecycle decision gate
 
@@ -26,7 +26,7 @@ Doctor can be invoked directly for read-only diagnosis. When doctor is used as a
 ## Outputs
 
 - Read-only diagnostic result: `PASS`, `WARN`, or `FAIL`.
-- Missing asset, missing marker, version mismatch, stale delegation, or artifact issue summaries.
+- Missing asset, missing marker, version mismatch, stale delegation, or current evidence issue summaries.
 - Recovery proposal only; no auto-fix.
 
 ## Forbidden
@@ -41,8 +41,8 @@ Doctor can be invoked directly for read-only diagnosis. When doctor is used as a
 
 - Required command/agent/workflow assets are checkable by path and metadata markers.
 - Doctor rules remain read-only and contract-based.
-- `.sdd/runs/*/state.json` and `events.jsonl` are inspected for stale RUNNING delegations.
+- Runtime run/delegation records are inspected from `.sdd/runtime.sqlite` for stale RUNNING delegations.
 - Completed terminal delegation state without terminal event is reported.
-- Completed delegation with missing/invalid expected artifact is reported.
+- Completed delegation with missing/invalid expected stage evidence is reported.
 - `delegation_started` without terminal event is reported.
 - Findings include recovery proposal text only; doctor does not delete, rewrite, retry, or mark success.

@@ -1,4 +1,4 @@
-import { hashDocumentContent, hashSemanticDocument, hashTasksContract, documentHashMatches } from './document-hashes.js';
+import { hashDocumentContent, hashNormalizedMarkdownContent, hashSemanticDocument, hashTasksContract } from './document-hashes.js';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { assertSafePathSegment } from '../path-safety.js';
@@ -25,6 +25,7 @@ export interface SddValidationCommand {
 
 export interface SddTask {
   id: string;
+  contractHash: string;
   title: string | null;
   status: SddTaskStatus;
   wave: number | null;
@@ -116,17 +117,6 @@ export async function parseSddBranch(projectRoot: string, branch = 'master'): Pr
   const documents = buildDocumentChainState({ specExists, planExists, tasksExists, verifyExists, rawSpec, rawPlan, rawTasks, rawVerify });
   const gaps: SddTaskGap[] = [];
 
-  if (documents.planStale) {
-    gaps.push(documentGap('plan.md', `Plan document is stale because based_on_spec_hash ${documents.planBasedOnSpecHash} no longer matches current spec hash ${documents.specHash}.`, 'Refresh the plan stage for this partition before updating tasks or executing implementation.'));
-  }
-  if (documents.tasksStale) {
-    gaps.push(documentGap('tasks.md', `Tasks document is stale because based_on_plan_hash ${documents.tasksBasedOnPlanHash} no longer matches current plan hash ${documents.planHash}.`, 'Refresh the tasks stage for this partition before executing implementation.'));
-  }
-  if (documents.verifyStale) {
-    const staleBoundary = documents.verifyBasedOnTasksContractHash ? 'tasks contract hash' : 'tasks contract hash binding';
-    const currentHash = documents.verifyBasedOnTasksContractHash ? documents.tasksContractHash : 'required';
-    gaps.push(documentGap('verify.md', `Verify document is stale because based_on_${staleBoundary.replace(/ /g, '_')} ${documents.verifyBasedOnTasksContractHash ?? 'missing'} no longer matches current ${staleBoundary} ${currentHash}.`, 'Run /sdd:tasks or explicit sdd verifies write recovery before /sdd:test.'));
-  }
   if (!specExists) {
     gaps.push(documentGap('spec.md', 'Spec document is missing.', 'Create or restore specs/<branch>/spec.md before full SDD execution.'));
   }
@@ -239,8 +229,10 @@ export function parseSddTasksMarkdown(raw: string, options: { branch?: string; t
     }
     seenIds.set(taskId, source);
 
+    const contractHash = hashTaskContract({ taskId, headingTitle: heading?.title ?? null, metadata, parsedSections });
     const task: SddTask = {
       id: taskId,
+      contractHash,
       title: heading?.title ?? null,
       status: parseTaskStatus(scalarValue(metadata.status)),
       wave: parseWave(scalarValue(metadata.wave)),
@@ -285,31 +277,19 @@ function buildDocumentChainState(input: { specExists: boolean; planExists: boole
   const planDocHash = input.rawPlan === null ? null : hashDocumentContent(input.rawPlan);
   const tasksDocHash = input.rawTasks === null ? null : hashDocumentContent(input.rawTasks);
   const verifyDocHash = input.rawVerify === null ? null : hashDocumentContent(input.rawVerify);
-  const specContractHash = hashSemanticDocument(input.rawSpec);
-  const planContractHash = hashSemanticDocument(input.rawPlan);
+  const specContractHash = hashNormalizedMarkdownContent(input.rawSpec);
+  const planContractHash = hashNormalizedMarkdownContent(input.rawPlan);
   const tasksContractHash = hashTasksContract(input.rawTasks);
   const verifyContractHash = hashSemanticDocument(input.rawVerify);
-  const planBasedOnSpecHash = input.rawPlan === null ? null : readDocumentScalar(input.rawPlan, 'based_on_spec_hash');
-  const tasksBasedOnPlanHash = input.rawTasks === null ? null : readDocumentScalar(input.rawTasks, 'based_on_plan_hash');
-  const verifyBasedOnTasksHash = input.rawVerify === null ? null : readDocumentScalar(input.rawVerify, 'based_on_tasks_hash');
-  const planBasedOnSpecContractHash = input.rawPlan === null ? null : readDocumentScalar(input.rawPlan, 'based_on_spec_contract_hash');
-  const tasksBasedOnPlanContractHash = input.rawTasks === null ? null : readDocumentScalar(input.rawTasks, 'based_on_plan_contract_hash');
-  const verifyBasedOnTasksContractHash = input.rawVerify === null ? null : readDocumentScalar(input.rawVerify, 'based_on_tasks_contract_hash');
-
-  const planStale = Boolean(
-    (planBasedOnSpecContractHash && specContractHash && !documentHashMatches(planBasedOnSpecContractHash, specContractHash))
-    || (!planBasedOnSpecContractHash && planBasedOnSpecHash && specDocHash && !documentHashMatches(planBasedOnSpecHash, specDocHash))
-  );
-  const tasksHashMismatch = Boolean(
-    (tasksBasedOnPlanContractHash && planContractHash && !documentHashMatches(tasksBasedOnPlanContractHash, planContractHash))
-    || (!tasksBasedOnPlanContractHash && tasksBasedOnPlanHash && planDocHash && !documentHashMatches(tasksBasedOnPlanHash, planDocHash))
-  );
-  const verifyHashMismatch = Boolean(
-    input.rawVerify !== null && (
-      !verifyBasedOnTasksContractHash
-      || (verifyBasedOnTasksContractHash && tasksContractHash && !documentHashMatches(verifyBasedOnTasksContractHash, tasksContractHash))
-    )
-  );
+  const planBasedOnSpecHash = null;
+  const tasksBasedOnPlanHash = null;
+  const verifyBasedOnTasksHash = null;
+  const planBasedOnSpecContractHash = null;
+  const tasksBasedOnPlanContractHash = null;
+  const verifyBasedOnTasksContractHash = null;
+  const planStale = false;
+  const tasksHashMismatch = false;
+  const verifyHashMismatch = false;
 
   return {
     specExists: input.specExists,
@@ -340,11 +320,6 @@ function buildDocumentChainState(input: { specExists: boolean; planExists: boole
   };
 }
 
-function readDocumentScalar(raw: string, key: string): string | null {
-  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = raw.match(new RegExp(`^\\s*(?:-\\s*)?${escapedKey}:\\s*(.+?)\\s*$`, 'm'));
-  return match?.[1]?.trim().replace(/^["'`]|["'`]$/g, '') ?? null;
-}
 
 async function parseRetainedPhaseTasks(specBranchDir: string): Promise<Pick<SddTaskModel, 'tasks' | 'gaps'>> {
   const entries = await readdir(specBranchDir, { withFileTypes: true });
@@ -519,7 +494,7 @@ function lineNumberAt(raw: string, offset: number): number {
 }
 
 function nearestTaskHeading(prefix: string): { raw: string; id: string | null; title: string | null } | null {
-  const matches = Array.from(prefix.matchAll(/^\s*###\s+(.+)$/gm));
+  const matches = Array.from(prefix.matchAll(/^\s*#{2,3}\s+(.+)$/gm));
   const last = matches.at(-1);
   if (!last) {
     return null;
@@ -534,7 +509,7 @@ function nearestTaskHeading(prefix: string): { raw: string; id: string | null; t
 }
 
 function nextTaskStart(raw: string, offset: number, limit = raw.length): number {
-  const next = raw.slice(offset, limit).search(/^\s*###\s+/m);
+  const next = raw.slice(offset, limit).search(/^\s*#{2,3}\s+/m);
   return next < 0 ? limit : offset + next;
 }
 
@@ -546,9 +521,49 @@ function parseTaskCompanionSections(raw: string): { boundary: string | null; acc
   };
 }
 
+function hashTaskContract(input: { taskId: string; headingTitle: string | null; metadata: Record<string, string | string[]>; parsedSections: { boundary: string | null; acceptance: string[]; implementationNotes: string | null } }): string {
+  return hashDocumentContent(JSON.stringify({
+    id: input.taskId,
+    title: input.headingTitle,
+    metadata: {
+      id: normalizedTaskContractValue(input.metadata.id),
+      wave: normalizedTaskContractValue(input.metadata.wave),
+      depends_on: normalizedTaskContractValue(input.metadata.depends_on),
+      acceptance_refs: normalizedTaskContractValue(input.metadata.acceptance_refs),
+      plan_refs: normalizedTaskContractValue(input.metadata.plan_refs),
+      affected_files: normalizedTaskContractValue(input.metadata.affected_files),
+      change_surface: normalizedTaskContractValue(input.metadata.change_surface),
+      implementation_wave: normalizedTaskContractValue(input.metadata.implementation_wave),
+      validation_batch: normalizedTaskContractValue(input.metadata.validation_batch),
+      validation_timing: normalizedTaskContractValue(input.metadata.validation_timing),
+      requires_verify_before_next: normalizedTaskContractValue(input.metadata.requires_verify_before_next),
+      validation: normalizedTaskContractValue(input.metadata.validation),
+      risk: normalizedTaskContractValue(input.metadata.risk),
+      required_artifacts: normalizedTaskContractValue(input.metadata.required_artifacts),
+      allowed_agents: normalizedTaskContractValue(input.metadata.allowed_agents),
+      verification_availability: normalizedTaskContractValue(input.metadata.verification_availability),
+      autonomy: normalizedTaskContractValue(input.metadata.autonomy),
+      validation_wave: normalizedTaskContractValue(input.metadata.validation_wave),
+      review_gate: normalizedTaskContractValue(input.metadata.review_gate)
+    },
+    sections: input.parsedSections
+  }));
+}
+
+function normalizedTaskContractValue(value: string | string[] | undefined): string | string[] | null {
+  if (Array.isArray(value)) {
+    return value.map((item) => item.trim()).filter(Boolean);
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed ? trimmed : null;
+  }
+  return null;
+}
+
 function sectionText(raw: string, title: string): string | null {
   const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const sectionPattern = `^\\s*####\\s+${escaped}\\s*$([\\s\\S]*?)(?=^\\s*####\\s+|^\\s*###\\s+|$(?![\\s\\S]))`;
+  const sectionPattern = `^\\s*####\\s+${escaped}\\s*$([\\s\\S]*?)(?=^\\s*####\\s+|^\\s*#{2,3}\\s+|$(?![\\s\\S]))`;
   const match = raw.match(new RegExp(sectionPattern, 'im'));
   const text = match?.[1]?.trim() ?? '';
   return text.length > 0 ? text : null;

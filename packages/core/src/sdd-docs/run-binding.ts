@@ -4,7 +4,8 @@ import { readRunState, writeRunState } from '../run-state/run-state.js';
 import type { RunDocumentSnapshot, RunState } from '../run-state/model.js';
 import type { ContextResolverContract } from './context.js';
 import type { SddTask, SddTaskModel } from './task-parser.js';
-import { getEvidenceDir } from '../runtime-paths.js';
+import { getRunEvidenceRoot } from '../runtime-paths.js';
+import { branchToSafePartition } from '../path-safety.js';
 
 export async function bindRunStateToTask(projectRoot: string, state: RunState, context: ContextResolverContract, model: SddTaskModel, task: SddTask | null, taskId: string): Promise<RunState> {
   if (state.partition && state.partition !== context.partition) {
@@ -24,8 +25,8 @@ export async function bindRunStateToTask(projectRoot: string, state: RunState, c
     gitBranch: context.rawBranch,
     taskId,
     affectedFiles: task?.affectedFiles ?? state.affectedFiles,
-    documentSnapshot: documentSnapshotFromModel(model),
-    artifactRoot: path.relative(projectRoot, getEvidenceDir(projectRoot, context.partition))
+    documentSnapshot: documentSnapshotFromModel(model, task),
+    artifactRoot: path.relative(projectRoot, path.join(getRunEvidenceRoot(projectRoot), branchToSafePartition(context.partition)))
   };
   await writeRunState(projectRoot, nextState);
   await appendEvent(projectRoot, state.runId, {
@@ -60,8 +61,8 @@ export async function bindRunStateToTaskContext(projectRoot: string, state: RunS
     partition: context.partition,
     gitBranch: context.rawBranch,
     affectedFiles: [...new Set([...state.affectedFiles, ...(task?.affectedFiles ?? [])])],
-    documentSnapshot: documentSnapshotFromModel(model),
-    artifactRoot: path.relative(projectRoot, getEvidenceDir(projectRoot, context.partition))
+    documentSnapshot: documentSnapshotFromModel(model, task),
+    artifactRoot: path.relative(projectRoot, path.join(getRunEvidenceRoot(projectRoot), branchToSafePartition(context.partition)))
   };
   await writeRunState(projectRoot, nextState);
   await appendEvent(projectRoot, state.runId, {
@@ -79,7 +80,7 @@ export async function bindRunStateToTaskContext(projectRoot: string, state: RunS
   return readRunState(projectRoot, state.runId);
 }
 
-export function documentSnapshotFromModel(model: SddTaskModel): RunDocumentSnapshot {
+export function documentSnapshotFromModel(model: SddTaskModel, task: SddTask | null = null): RunDocumentSnapshot {
   return {
     specHash: model.documents.specHash ?? null,
     planHash: model.documents.planHash ?? null,
@@ -87,6 +88,7 @@ export function documentSnapshotFromModel(model: SddTaskModel): RunDocumentSnaps
     specContractHash: model.documents.specContractHash ?? null,
     planContractHash: model.documents.planContractHash ?? null,
     tasksContractHash: model.documents.tasksContractHash ?? null,
+    taskContractHash: task?.contractHash ?? null,
     planBasedOnSpecHash: model.documents.planBasedOnSpecHash ?? null,
     tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null,
     planBasedOnSpecContractHash: model.documents.planBasedOnSpecContractHash ?? null,

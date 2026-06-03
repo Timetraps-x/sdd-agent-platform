@@ -2,8 +2,8 @@ import { STAGE_RUN_CONTRACT_VERSION, SUBAGENT_DISPATCH_CONTRACT_VERSION, SUBAGEN
 import { evaluateContextLoadSignal, decideContextOffload, recordContextLoadSignalProjection, recordContextOffloadDecisionProjection } from '../context-offload/runtime.js';
 import type { ContextLoadSignal, ContextOffloadDecision } from '../context-offload/contracts.js';
 import type { ArtifactResultIngestionRecord } from '../artifacts/ingestion.js';
-import { evaluateLifecycleRiskDecisionForModel } from '../risk/consumer-diagnostics.js';
-import { lifecycleRiskDecisionScopeKey, recordLifecycleRiskDecisionProjection } from '../risk/kernel.js';
+import { evaluateLifecycleRiskDecisionForModel, inspectLifecycleRiskDecisionForModel, type LifecycleRiskConsumerDiagnostic, type LifecycleRiskDiagnosticStatus } from '../risk/consumer-diagnostics.js';
+import { lifecycleRiskDecisionScopeKey, recordLifecycleRiskDecisionProjection, readLifecycleRiskDecisionProjection } from '../risk/kernel.js';
 import type { LifecycleRiskDecision } from '../risk/contracts.js';
 import type { SddTask, SddTaskModel } from '../sdd-docs/task-parser.js';
 import { recordStageRunProjection, recordWorkflowHandoffProjection, validateWorkflowHandoff } from '../stage-runtime/runtime.js';
@@ -15,23 +15,55 @@ import { recordWorkUnitProjection, workUnitBlocksGate, WORK_UNIT_PROJECTION_TYPE
 import type { WorkUnit, WorkUnitStatus } from '../work-units/contracts.js';
 import type { CompleteExecutionOrchestrationInput, EnsureExecutionOrchestrationInput, EnsureTaskOrchestrationInput, OrchestrationGate, OrchestrationGateTarget } from './contracts.js';
 
-export async function ensureLifecycleRiskDecision(projectRoot: string, model: SddTaskModel, input: { branch: string; task?: SddTask | null; runId?: string }): Promise<LifecycleRiskDecision> {
-  const scope = runtimeScope(input.branch, input.task?.id, input.runId);
-  const decision = input.task
-    ? taskLifecycleRiskDecision(input.branch, input.task, model)
-    : evaluateLifecycleRiskDecisionForModel(input.branch, model);
-  const scopedDecision: LifecycleRiskDecision = { ...decision, scope };
-  await recordLifecycleRiskDecisionProjection(projectRoot, scopedDecision);
-  return scopedDecision;
+export interface StageLocalLifecycleRiskDecisionResolution {
+  status: LifecycleRiskDiagnosticStatus;
+  decision: LifecycleRiskDecision;
+  persisted: boolean;
+  diagnostic: LifecycleRiskConsumerDiagnostic;
+  reasons: string[];
+  nextAction: string;
+}
+
+export async function ensureLifecycleRiskDecision(projectRoot: string, model: SddTaskModel, input: { branch: string }): Promise<LifecycleRiskDecision> {
+  const decision = evaluateLifecycleRiskDecisionForModel(input.branch, model);
+  await recordLifecycleRiskDecisionProjection(projectRoot, decision);
+  return decision;
+}
+
+export async function resolveStageLocalLifecycleRiskDecision(projectRoot: string, model: SddTaskModel, input: { branch: string }): Promise<StageLocalLifecycleRiskDecisionResolution> {
+  const diagnostic = await inspectLifecycleRiskDecisionForModel(projectRoot, input.branch, model);
+  const existing = await readLifecycleRiskDecisionProjection(projectRoot, { branch: input.branch });
+  const nextAction = 'Run /sdd or /sdd:spec to create or refresh the lifecycle decision before using stage-local entries.';
+  if (existing && (diagnostic.status === 'fresh' || diagnostic.status === 'blocked')) {
+    return {
+      status: diagnostic.status,
+      decision: existing.payload,
+      persisted: true,
+      diagnostic,
+      reasons: diagnostic.reasons,
+      nextAction
+    };
+  }
+  const expected = evaluateLifecycleRiskDecisionForModel(input.branch, model);
+  const reasons = stageLocalLifecycleBlockReasons(diagnostic);
+  return {
+    status: diagnostic.status,
+    decision: blockedStageLocalLifecycleDecision(expected, reasons),
+    persisted: false,
+    diagnostic,
+    reasons,
+    nextAction
+  };
 }
 
 export async function ensureTaskOrchestration(projectRoot: string, model: SddTaskModel, task: SddTask | null, input: EnsureTaskOrchestrationInput): Promise<{ riskDecision: LifecycleRiskDecision; stageRun: StageRun; contextLoadSignal: ContextLoadSignal; contextOffloadDecision: ContextOffloadDecision }> {
-  await ensureLifecycleRiskDecision(projectRoot, model, { branch: input.branch });
-  const riskDecision = await ensureLifecycleRiskDecision(projectRoot, model, { branch: input.branch, task, runId: input.runId });
+  const lifecycle = await resolveStageLocalLifecycleRiskDecision(projectRoot, model, { branch: input.branch });
+  const riskDecision = lifecycle.decision;
   const scope = runtimeScope(input.branch, input.taskId, input.runId);
   const now = new Date().toISOString();
   const stage = input.stage ?? 'do';
-  const stageRun = buildStageRun(scope, stage, input.agent ?? 'implementer', input.status ?? 'active', riskDecision, input.outputRefs ?? [], now);
+  const stageStatus = lifecycle.status === 'fresh' ? input.status ?? 'active' : 'blocked';
+  const stageRun = buildStageRun(scope, stage, input.agent ?? 'implementer', stageStatus, riskDecision, input.outputRefs ?? [], now);
   await recordStageRunProjection(projectRoot, stageRun);
   const contextLoadSignal = evaluateContextLoadSignal({
     scope,
@@ -133,7 +165,7 @@ export async function inspectOrchestrationGate(projectRoot: string, input: { bra
     blockingReasons.push(`Lifecycle risk blocks workflow: ${riskDecision.reasons.join(' ')}`);
   } else if (riskDecision?.approvalPolicy === 'human-required' && target !== 'test') {
     blockingReasons.push('Lifecycle risk requires human approval before automated workflow continuation.');
-  } else if (riskDecision?.approvalPolicy === 'review-required' && ['sync-back', 'ship'].includes(target)) {
+  } else if (riskDecision?.approvalPolicy === 'review-required' && target === 'ship') {
     warnings.push('Lifecycle risk requires review evidence before final workflow closure.');
   }
   if (contextOffloadDecision?.action === 'block-for-curation') {
@@ -144,7 +176,7 @@ export async function inspectOrchestrationGate(projectRoot: string, input: { bra
   const blockingSubagentDispatches = dispatches.filter((dispatch) => subagentDispatchBlocksGate(dispatch, resultByDispatch.get(dispatch.id) ?? null) && dispatch.requiredBefore === gateName);
   blockingReasons.push(...blockingWorkUnits.map((workUnit) => `Work unit ${workUnit.id} blocks ${gateName}: status=${workUnit.status}.`));
   blockingReasons.push(...blockingSubagentDispatches.map((dispatch) => `Subagent dispatch ${dispatch.id} blocks ${dispatch.requiredBefore}: status=${dispatch.status}.`));
-  if (['sync-back', 'ship'].includes(target) && handoff && handoff.status !== 'accepted' && handoff.status !== 'proposed') {
+  if (target === 'ship' && handoff && handoff.status !== 'accepted' && handoff.status !== 'proposed') {
     blockingReasons.push(`Workflow handoff ${handoff.fromStage}->${handoff.toStage} is ${handoff.status}.`);
   }
   const status = blockingReasons.length > 0 ? 'BLOCKED' : warnings.length > 0 ? 'WARN' : 'PASS';
@@ -179,8 +211,31 @@ export function lifecycleAutonomyCeilingFromDecision(decision: LifecycleRiskDeci
   return 'research_before_implementation';
 }
 
-function taskLifecycleRiskDecision(branch: string, task: SddTask, model: SddTaskModel): LifecycleRiskDecision {
-  return evaluateLifecycleRiskDecisionForModel(branch, { ...model, tasks: [task], gaps: model.gaps.filter((gap) => !gap.taskId || gap.taskId === task.id || gap.severity === 'blocking') });
+function blockedStageLocalLifecycleDecision(expected: LifecycleRiskDecision, reasons: string[]): LifecycleRiskDecision {
+  return {
+    ...expected,
+    profile: 'blocked',
+    requiredStages: [],
+    blockedStages: expected.requiredStages,
+    requiredEvidence: [],
+    requiredReviews: [],
+    humanCheckpointRequired: true,
+    approvalPolicy: 'blocked',
+    confidence: 'high',
+    reasons,
+    generatedAt: new Date().toISOString()
+  };
+}
+
+function stageLocalLifecycleBlockReasons(diagnostic: LifecycleRiskConsumerDiagnostic): string[] {
+  const headline = diagnostic.status === 'missing'
+    ? 'Stage-local entry requires an active lifecycle decision created by /sdd or /sdd:spec.'
+    : diagnostic.status === 'stale'
+      ? 'Stage-local entry requires a refreshed lifecycle decision because the active projection is stale.'
+      : diagnostic.status === 'incompatible'
+        ? 'Stage-local entry requires a refreshed lifecycle decision because the active projection is incompatible.'
+        : 'Stage-local entry is blocked by the active lifecycle decision.';
+  return uniqueStrings([headline, ...diagnostic.reasons]);
 }
 
 function buildStageRun(scope: RuntimeScope, stage: SddStage, agent: string, status: StageRun['status'], riskDecision: LifecycleRiskDecision, outputRefs: RuntimeRef[], now: string): StageRun {
@@ -308,9 +363,6 @@ function nextStage(stage: SddStage): SddStage {
     return 'goal-verify';
   }
   if (stage === 'goal-verify') {
-    return 'sync-back';
-  }
-  if (stage === 'sync-back') {
     return 'ship';
   }
   return 'do';
@@ -320,8 +372,8 @@ function gateNameForTarget(target: OrchestrationGateTarget): WorkUnit['requiredB
   if (target === 'ship') {
     return 'ship';
   }
-  if (target === 'sync-back' || target === 'test') {
-    return 'sync-back';
+  if (target === 'test') {
+    return 'handoff';
   }
   if (target === 'execution') {
     return 'stage-output';

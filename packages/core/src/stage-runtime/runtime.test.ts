@@ -189,7 +189,7 @@ function riskDecision(profile: LifecycleRiskDecision['profile'], approvalPolicy:
     profile,
     requiredStages: profile === 'blocked' ? [] : ['do', 'test'],
     skippedStages: [],
-    blockedStages: profile === 'blocked' ? ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'sync-back', 'ship'] : [],
+    blockedStages: profile === 'blocked' ? ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'ship'] : [],
     requiredEvidence: [],
     requiredReviews: [],
     humanCheckpointRequired: approvalPolicy !== 'auto-allow',

@@ -1,4 +1,4 @@
-# Phase 8.18 Tasks — Workflow UX Consolidation, Migration, and Phase 9 Readiness
+# Phase 8.18 Tasks — Workflow UX Consolidation, Migration, and Phase 10 Readiness
 
 ## PHASE8.18-1 — Consolidate normal workflow UX and docs
 
@@ -107,7 +107,7 @@ allowed_agents:
 
 - Real-case matrix proves post-8.12 workflow fixes without breaking Phase 8.3-8.12 baselines.
 
-## PHASE8.18-4 — Record Phase 9 readiness gate
+## PHASE8.18-4 — Record Phase 10 readiness gate
 
 ```sdd-task
 id: PHASE8.18-4
@@ -118,7 +118,7 @@ depends_on:
 acceptance_refs:
   - AC-9
 affected_files:
-  - specs/master/phase9-spec.md
+  - specs/master/phase10-spec.md
   - docs/architecture/sdd-agent-platform-architecture.md
   - specs/master/phases/README.md
   - specs/master/phases/PHASE_STATUS.md

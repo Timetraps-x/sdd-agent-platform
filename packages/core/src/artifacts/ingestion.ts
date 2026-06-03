@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+
 import { ARTIFACT_RESULT_INGESTION_CONTRACT_VERSION } from '../contracts.js';
-import { getRunRelativeArtifactPath, toArtifactRootRelativePath } from '../runtime-paths.js';
-import { artifactKind } from '../run-state/artifacts.js';
+import { getBranchStageEvidencePathFromRef, isBranchStageEvidenceRef, normalizeStageEvidenceOrLegacyArtifactRef, toArtifactRootRelativePath, toEvidencePayloadFileName } from '../runtime-paths.js';
+import { artifactKind, readArtifact } from '../run-state/artifacts.js';
 import { appendEvent } from '../run-state/events.js';
 import type { RunState, RunStateArtifactIngestionRecord, RunStateContractValidationIssue, RunStateDelegationRecord, RunStateTaskGap } from '../run-state/model.js';
 import { readRunState, writeRunState } from '../run-state/run-state.js';
@@ -35,16 +38,31 @@ export interface ArtifactResultIngestionInspection {
 
 export async function ingestArtifactResult(projectRoot: string, runId: string, input: { delegationId: string; artifactPath: string }): Promise<ArtifactResultIngestionResult> {
   const state = await readRunState(projectRoot, runId);
-  const delegation = state.delegations[input.delegationId];
-  if (!delegation) {
+  const originalDelegation = state.delegations[input.delegationId];
+  if (!originalDelegation) {
     throw new Error(`Unknown delegation ${input.delegationId} in run ${runId}.`);
   }
 
-  const artifactPath = getRunRelativeArtifactPath(toArtifactRootRelativePath(input.artifactPath));
-  const key = artifactIngestionKey(input.delegationId, artifactPath);
+  const artifactPath = normalizeStageEvidenceOrLegacyArtifactRef(input.artifactPath);
+  const contentDigest = await hashArtifact(projectRoot, runId, artifactPath);
+  let delegation = originalDelegation;
+  let key = artifactIngestionKey(delegation.delegationId, artifactPath);
   const existing = (state.artifactIngestions ?? {})[key] as ArtifactResultIngestionRecord | undefined;
-  if (existing) {
+  if (existing?.status === 'accepted' && (!existing.contentDigest || existing.contentDigest === contentDigest)) {
+    return { valid: true, duplicate: true, record: existing, delegation };
+  }
+  if (existing?.status === 'accepted' && existing.contentDigest !== contentDigest) {
+    delegation = allocateRetryDelegation(state, originalDelegation, 'artifact_reingest');
+    key = artifactIngestionKey(delegation.delegationId, artifactPath);
+    const retryExisting = (state.artifactIngestions ?? {})[key] as ArtifactResultIngestionRecord | undefined;
+    if (retryExisting?.status === 'accepted' && retryExisting.contentDigest === contentDigest) {
+      return { valid: true, duplicate: true, record: retryExisting, delegation };
+    }
+  } else if (existing) {
     return { valid: existing.status === 'accepted', duplicate: true, record: existing, delegation };
+  } else if (isDelegationTerminal(delegation.status)) {
+    delegation = allocateRetryDelegation(state, originalDelegation, 'artifact_reingest');
+    key = artifactIngestionKey(delegation.delegationId, artifactPath);
   }
 
   const report = await validateSddResultArtifact(projectRoot, runId, artifactPath, { expectedTask: delegation.task, expectedAgent: delegation.agent });
@@ -72,7 +90,10 @@ export async function ingestArtifactResult(projectRoot: string, runId: string, i
     delegationStatus: accepted ? targetStatus : (report.valid ? null : 'RECOVERABLE'),
     ingestedAt: now,
     issues,
-    gaps: accepted ? gaps : []
+    gaps: accepted ? gaps : [],
+    contentDigest,
+    retryOf: delegation.retryOf ?? null,
+    replayReason: delegation.replayReason ?? null
   };
 
   const nextDelegation = accepted
@@ -176,6 +197,41 @@ async function recordRuntimeEvidenceAdmission(projectRoot: string, state: RunSta
   });
 }
 
+async function hashArtifact(projectRoot: string, runId: string, evidenceRef: string): Promise<string> {
+  if (isBranchStageEvidenceRef(evidenceRef)) {
+    try {
+      return createHash('sha256').update(await readFile(getBranchStageEvidencePathFromRef(projectRoot, evidenceRef), 'utf8'), 'utf8').digest('hex');
+    } catch {
+      return createHash('sha256').update(await readArtifact(projectRoot, runId, toEvidencePayloadFileName(evidenceRef)), 'utf8').digest('hex');
+    }
+  }
+  return createHash('sha256').update(await readArtifact(projectRoot, runId, toArtifactRootRelativePath(evidenceRef)), 'utf8').digest('hex');
+}
+
+function allocateRetryDelegation(state: RunState, delegation: RunStateDelegationRecord, replayReason: NonNullable<RunStateDelegationRecord['replayReason']>): RunStateDelegationRecord {
+  const attempt = nextDelegationAttempt(state, delegation.task, delegation.agent);
+  return {
+    ...delegation,
+    delegationId: `B-${delegation.task}-${delegation.agent}-${String(attempt).padStart(3, '0')}`,
+    status: 'RUNNING',
+    startedAt: new Date().toISOString(),
+    lastHeartbeatAt: null,
+    terminalEventAt: null,
+    attempt,
+    retryOf: delegation.delegationId,
+    replayReason
+  };
+}
+
+function nextDelegationAttempt(state: RunState, taskId: string, agent: string): number {
+  const prefix = `B-${taskId}-${agent}-`;
+  const attempts = Object.keys(state.delegations)
+    .filter((delegationId) => delegationId.startsWith(prefix))
+    .map((delegationId) => Number.parseInt(delegationId.slice(prefix.length), 10))
+    .filter(Number.isFinite);
+  return Math.max(1, ...attempts) + 1;
+}
+
 function artifactIngestionKey(delegationId: string, artifactPath: string): string {
   return `${delegationId}:${artifactPath}`;
 }
@@ -214,7 +270,7 @@ function artifactIngestionGaps(delegation: RunStateDelegationRecord, status: Sdd
   if (status === 'PASS') {
     return [];
   }
-  return [taskGap(delegation.task, delegation.agent, `Artifact ingestion returned ${status} for ${delegation.delegationId}.`, 'Inspect the ingested artifact evidence before test or sync-back apply.')];
+  return [taskGap(delegation.task, delegation.agent, `Artifact ingestion returned ${status} for ${delegation.delegationId}.`, 'Inspect the ingested artifact evidence before continuing stage closure.')];
 }
 
 function contractIssue(field: string, message: string, recommendation: string): RunStateContractValidationIssue {

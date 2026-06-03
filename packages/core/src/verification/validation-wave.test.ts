@@ -7,11 +7,13 @@ import path from 'node:path';
 import { evaluateAndRecordWorkflowGateDecision } from '../workflow-gate/evidence-packet.js';
 import { initProject } from '../config/init-project.js';
 import { writeBranchDocs } from '../test-support/fixtures.js';
-import { listRuntimeAcceptanceEvidenceMaps, listRuntimeValidationEnvironmentSessions, listRuntimeValidationWaveRuns, listRuntimeWorkflowGateDecisions, recordRuntimeDurableGap } from '../storage/runtime-store.js';
+import { listRuntimeAcceptanceEvidenceMaps, listRuntimeTestSteps, listRuntimeValidationCacheUses, listRuntimeValidationEnvironmentSessions, listRuntimeValidationWaveRuns, listRuntimeWorkflowGateDecisions, recordRuntimeDurableGap } from '../storage/runtime-store.js';
 import { readRunState, writeRunState } from '../run-state/run-state.js';
 import { readTaskEvidenceView } from '../run-state/task-evidence.js';
 import { writeVerifyContract } from './verify-contract.js';
 import { planValidationWave, renderValidationWaveResult, runValidationWave } from './validation-wave.js';
+import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '../risk.js';
+import { parseSddBranch } from '../sdd-docs/task-parser.js';
 
 function taskMarkdown(taskId: string, command: string, wave: number): string {
   return `### ${taskId}: Validation wave task
@@ -172,6 +174,7 @@ ${taskMarkdown('T1', 'node -e "process.stdout.write(\'one\')"', 1)}
 ${taskMarkdown('T2', 'node -e "process.stdout.write(\'two\')"', 1)}`);
     await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
 
+    await seedLifecycleRiskDecision(root, 'feature');
     const result = await runValidationWave(root, { branch: 'feature', wave: 1, approved: true });
     const waves = await listRuntimeValidationWaveRuns(root, { partition: 'feature', waveRunId: result.waveRunId });
     const sessions = await listRuntimeValidationEnvironmentSessions(root, { partition: 'feature', waveRunId: result.waveRunId });
@@ -191,7 +194,7 @@ ${taskMarkdown('T2', 'node -e "process.stdout.write(\'two\')"', 1)}`);
     const workflowGateScope = (result.workflowGateDecision?.payload as { workflowScope?: { waveRunId: string | null; taskIds: string[]; runIds: string[]; evidenceRefs: string[] } } | undefined)?.workflowScope;
     const wavePayloadScope = (waves[0].payload as { workflowScope?: unknown }).workflowScope as typeof workflowGateScope;
     const gateDecisions = await listRuntimeWorkflowGateDecisions(root, { partition: 'feature', decisionKind: 'validation_wave' });
-    const expectedEvidenceRefs = result.taskResults.flatMap((taskResult) => [taskResult.validationArtifact, taskResult.indexArtifact].filter((ref): ref is string => Boolean(ref))).sort();
+    const expectedEvidenceRefs = result.taskResults.flatMap((taskResult) => [taskResult.validationArtifact].filter((ref): ref is string => Boolean(ref))).sort();
 
     assert.equal(workflowGateScope?.waveRunId, result.waveRunId);
     assert.deepEqual(workflowGateScope?.taskIds, ['T1', 'T2']);
@@ -199,6 +202,39 @@ ${taskMarkdown('T2', 'node -e "process.stdout.write(\'two\')"', 1)}`);
     assert.deepEqual(workflowGateScope?.evidenceRefs, expectedEvidenceRefs);
     assert.deepEqual(wavePayloadScope, workflowGateScope);
     assert.equal(gateDecisions.some((decision) => decision.decisionId === result.workflowGateDecision?.decisionId), true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('validation wave reuses identical deterministic validation command through cache', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-validation-wave-cache-'));
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'feature', `# Tasks
+
+${taskMarkdown('T1', 'node shared-cache-command.js', 1)}
+${taskMarkdown('T2', 'node shared-cache-command.js', 1)}`);
+    await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
+    const counterPath = path.join(root, 'validation-counter.txt');
+    const commandInput = { argv: [process.execPath, '-e', "const fs=require('fs'); const file=process.argv[1]; const count=fs.existsSync(file) ? Number(fs.readFileSync(file,'utf8')) : 0; fs.writeFileSync(file, String(count + 1)); process.stdout.write('ok');", counterPath] };
+
+    await seedLifecycleRiskDecision(root, 'feature');
+    const result = await runValidationWave(root, {
+      branch: 'feature',
+      wave: 1,
+      approved: true,
+      commandInputsByTask: { T1: [commandInput], T2: [commandInput] }
+    });
+    const steps = (await Promise.all(result.taskResults.map((taskResult) => listRuntimeTestSteps(root, { runId: taskResult.runId })))).flat();
+    const cacheUses = await listRuntimeValidationCacheUses(root, { branchSlug: 'feature' });
+
+    assert.equal(result.status, 'PASS');
+    assert.equal(await readFile(counterPath, 'utf8'), '1');
+    assert.equal(steps.some((step) => (step.payload as { cacheStatus?: string }).cacheStatus === 'miss'), true);
+    assert.equal(steps.some((step) => (step.payload as { cacheStatus?: string }).cacheStatus === 'hit'), true);
+    assert.equal(cacheUses.length, 1);
+    assert.deepEqual(cacheUses[0].mappedTaskIds, ['T2']);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -214,6 +250,7 @@ ${taskMarkdown('T1', 'node -e "process.stdout.write(\'one\')"', 1)}
 ${taskMarkdown('T2', 'node -e "process.stdout.write(\'two\')"', 1)}`);
     await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
 
+    await seedLifecycleRiskDecision(root, 'feature');
     const result = await runValidationWave(root, { branch: 'feature', wave: 1, approved: true });
     const secondTask = result.taskResults.find((taskResult) => taskResult.taskId === 'T2');
     assert.ok(result.workflowGateDecision);
@@ -238,7 +275,7 @@ ${taskMarkdown('T2', 'node -e "process.stdout.write(\'two\')"', 1)}`);
     });
     await writeRunState(root, { ...await readRunState(root, secondTask.runId), status: 'blocked' });
 
-    const expectedEvidenceRefs = result.taskResults.flatMap((taskResult) => [taskResult.validationArtifact, taskResult.indexArtifact].filter((ref): ref is string => Boolean(ref)));
+    const expectedEvidenceRefs = result.taskResults.flatMap((taskResult) => [taskResult.validationArtifact].filter((ref): ref is string => Boolean(ref)));
     const { decision } = await evaluateAndRecordWorkflowGateDecision(root, {
       branch: 'feature',
       taskId: result.taskResults[0]?.taskId ?? null,
@@ -295,7 +332,7 @@ ${batchTaskMarkdown('T1', 'node -e "process.stdout.write(\'one\')"', 'docs-batch
     assert.equal(result.status, 'BLOCKED');
     assert.equal(result.plan.selectionBoundary, 'wave');
     assert.equal(result.plan.batchId, 'docs-batch-a');
-    assert.match(result.next, /sdd test wave --branch feature --wave 1/);
+    assert.match(result.next, /sdd test wave-1 --branch feature/);
     assert.doesNotMatch(result.next, /sdd test batch docs-batch-a/);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -311,6 +348,7 @@ test('validation wave uses verify acceptance mapping for runtime coverage', asyn
 ${batchTaskMarkdown('T1', 'node -e "process.stdout.write(\'one\')"', 'docs-batch-a').replace('  - node -e "process.stdout.write(\'one\')" => AC-T1', '  - node -e "process.stdout.write(\'one\')"')}`);
     await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
 
+    await seedLifecycleRiskDecision(root, 'feature');
     const result = await runValidationWave(root, { branch: 'feature', batchId: 'docs-batch-a', approved: true });
 
     assert.equal(result.status, 'PASS');
@@ -320,6 +358,10 @@ ${batchTaskMarkdown('T1', 'node -e "process.stdout.write(\'one\')"', 'docs-batch
   }
 });
 
+async function seedLifecycleRiskDecision(root: string, branch: string): Promise<void> {
+  const model = await parseSddBranch(root, branch);
+  await recordLifecycleRiskDecisionProjection(root, evaluateLifecycleRiskDecisionForModel(branch, model));
+}
 
 test('validation wave blocks missing verify without generating runtime evidence', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-validation-wave-blocked-'));
@@ -334,7 +376,7 @@ ${taskMarkdown('T1', 'node -e "process.stdout.write(\'one\')"', 1)}`);
     assert.equal(result.status, 'BLOCKED');
     assert.equal(result.taskResults.length, 0);
     assert.match(result.gaps.join('\n'), /verify\.md contract is BLOCKED/);
-    assert.match(result.next, /sdd test wave --branch feature --wave 1/);
+    assert.match(result.next, /sdd test wave-1 --branch feature/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

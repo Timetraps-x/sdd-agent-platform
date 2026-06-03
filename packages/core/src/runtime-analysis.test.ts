@@ -59,8 +59,6 @@ test('runtime analysis report composes workflow runtime evidence and non-authori
     assert.equal(report.contextPackage?.taskId, 'T1');
     assert.equal(report.contextPackage?.authoritative, false);
     assert.equal(report.contextPackage?.usableForPass, false);
-    assert.equal(report.syncBack?.status, 'ready');
-    assert.equal(report.findings.some((finding) => finding.category === 'sync_back' && finding.action?.includes('sdd sync-back apply run-1 --branch feature --task T1')), true);
     assert.equal(report.findings.some((finding) => finding.category === 'evidence' && finding.message.includes('cannot satisfy PASS evidence')), true);
   } finally {
     await rm(root, { recursive: true, force: true });

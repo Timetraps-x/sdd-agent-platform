@@ -22,4 +22,4 @@ Make the normal SDD workflow reflect the post-8.12 ownership model: `/sdd:tasks`
 
 ## Out of scope
 
-- Semantic hashes, durable gaps, agent-team substrate, hybrid workflow-gate, validation wave runtime, semantic writeback, and Phase 9 graph signals.
+- Semantic hashes, durable gaps, agent-team substrate, hybrid workflow-gate, validation wave runtime, semantic writeback, and Phase 10 graph signals.

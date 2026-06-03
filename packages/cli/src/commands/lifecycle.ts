@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { evaluateLifecycleDecisionGate, recordLifecycleDecision } from '@sdd-agent-platform/core/lifecycle';
 import { renderLifecycleDecisionGate } from '@sdd-agent-platform/core/lifecycle';
 import { extractLifecycleRiskSignalsFromText, type LifecycleDecisionSignals, type LifecycleRiskGateExtraction } from '@sdd-agent-platform/core/lifecycle';
+import { parseSddBranch } from '@sdd-agent-platform/core/sdd-docs';
+import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '@sdd-agent-platform/core/risk';
 import { readOption, readRepeatedOptions } from '../options.js';
 import { renderLifecycleRiskExtraction } from '../renderers/lifecycle.js';
 
@@ -25,15 +27,27 @@ export async function handleLifecycleCommand(projectRoot: string, command: strin
   }
   const result = evaluateLifecycleDecisionGate(lifecycleInput.signals);
   const runId = readOption(rest, '--run');
+  const branch = readOption(rest, '--branch');
   if (runId) {
     await recordLifecycleDecision(projectRoot, runId, result.record);
   }
+  const lifecycleRiskProjection = branch ? await refreshLifecycleRiskProjection(projectRoot, branch) : null;
   const json = rest.includes('--json');
   return {
     exitCode: 0,
     output: json
-      ? JSON.stringify({ riskExtraction: lifecycleInput.riskExtraction, ...result, recordedRunId: runId ?? null }, null, 2)
-      : `${renderLifecycleRiskExtraction(lifecycleInput.riskExtraction)}${renderLifecycleDecisionGate(result)}${runId ? `\nrecorded_run=${runId}` : ''}`
+      ? JSON.stringify({ riskExtraction: lifecycleInput.riskExtraction, ...result, recordedRunId: runId ?? null, lifecycleRiskProjection }, null, 2)
+      : `${renderLifecycleRiskExtraction(lifecycleInput.riskExtraction)}${renderLifecycleDecisionGate(result)}${runId ? `\nrecorded_run=${runId}` : ''}${lifecycleRiskProjection ? `\nlifecycle_risk_projection=${lifecycleRiskProjection.id} status=${lifecycleRiskProjection.status}` : ''}`
+  };
+}
+
+async function refreshLifecycleRiskProjection(projectRoot: string, branch: string): Promise<{ id: string; status: string; inputHash: string }> {
+  const model = await parseSddBranch(projectRoot, branch);
+  const write = await recordLifecycleRiskDecisionProjection(projectRoot, evaluateLifecycleRiskDecisionForModel(branch, model));
+  return {
+    id: write.envelope.id,
+    status: write.status,
+    inputHash: write.envelope.inputHash
   };
 }
 

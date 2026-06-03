@@ -29,7 +29,9 @@ editing:
 runtime:
   background_write: false
   worktree_isolation: false
-  sync_back_mode: proposal
+  runtime_store: .sdd/runtime.sqlite
+  stage_evidence: .sdd/runs/<branch>/<stage>/*.md
+  truth_alignment_mode: required
 lifecycle:
   decision_required: true
   profiles:
@@ -39,4 +41,4 @@ lifecycle:
     - research
 ```
 
-Phase 1.2 only validates required top-level sections and known runtime boundaries. Full adapter/template validation belongs to Phase 1.3+.
+Phase 1.2 validates required top-level sections and known runtime boundaries. Mutable runtime state belongs in `.sdd/runtime.sqlite`; stage evidence belongs under `.sdd/runs/<branch>/<stage>/*.md`.

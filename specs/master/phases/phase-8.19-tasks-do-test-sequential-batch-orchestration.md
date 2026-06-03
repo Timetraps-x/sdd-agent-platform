@@ -45,7 +45,7 @@ Phase 8.19 收口 `/sdd:tasks -> /sdd:do -> /sdd:test` 三段职责，让普通 
 - 不让 `/sdd:test` 自动生成、刷新或修复 `verify.md`。
 - 不把 validation PASS 写回 `tasks.md` completed。
 - 不恢复机械 `/sdd:syncback` 到 happy path。
-- 不引入 Phase 9 code graph 作为 gate 依赖。
+- 不引入 Phase 10 code graph 作为 gate 依赖。
 
 ## 交付物
 

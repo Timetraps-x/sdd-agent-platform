@@ -29,4 +29,4 @@ Create a hybrid workflow-gate runtime where deterministic hard checks enforce no
 - Semantic writeback apply.
 - Giving LLM or agent-team final decision authority.
 - Changing specs document content.
-- Phase 9 graph signals.
+- Phase 10 graph signals.

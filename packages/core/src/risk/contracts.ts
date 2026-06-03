@@ -30,7 +30,7 @@ export interface RequiredEvidence {
   id: string;
   acceptanceRef: string;
   kind: 'command' | 'artifact' | 'review' | 'runtime-projection' | 'manual';
-  requiredBefore: 'sync-back' | 'ship' | 'handoff';
+  requiredBefore: 'ship' | 'handoff';
   refs: RuntimeRef[];
   reasons: string[];
 }
@@ -38,7 +38,7 @@ export interface RequiredEvidence {
 export interface RequiredReview {
   id: string;
   kind: 'source-boundary' | 'runtime-state' | 'security' | 'evidence' | 'release';
-  requiredBefore: 'handoff' | 'sync-back' | 'ship';
+  requiredBefore: 'handoff' | 'ship';
   reasons: string[];
 }
 

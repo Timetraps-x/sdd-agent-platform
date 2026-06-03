@@ -90,7 +90,7 @@ test('subagent projections can be written read and inspected', async () => {
     assert.equal(fresh.status, 'fresh');
     assert.equal(fresh.completed, 1);
     assert.match(fresh.reasons[0], /non-authoritative/);
-    assert.match(fresh.reasons[0], /main workflow still owns approvals, sync-back, and ship/);
+    assert.match(fresh.reasons[0], /main workflow still owns approvals, truth-alignment, and ship/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -145,7 +145,7 @@ test('subagent inspection ignores dispatches from archived runs', async () => {
     assert.equal(inspected.dispatches, 0);
     assert.equal(inspected.failed, 0);
     assert.equal(inspected.blockingOpen, 0);
-    assert.match(inspected.reasons[0], /Main workflow still owns lifecycle gates, approvals, sync-back, and ship/);
+    assert.match(inspected.reasons[0], /Main workflow still owns lifecycle gates, approvals, truth-alignment, and ship/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -169,7 +169,7 @@ test('subagent inspection lets a newer successful rerun supersede an older faile
     assert.equal(inspected.blockingOpen, 0);
     assert.equal(inspected.completed, 1);
     assert.match(inspected.reasons[0], /non-authoritative/);
-    assert.match(inspected.reasons[0], /Main workflow still owns approvals, sync-back, and ship/);
+    assert.match(inspected.reasons[0], /Main workflow still owns approvals, truth-alignment, and ship/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

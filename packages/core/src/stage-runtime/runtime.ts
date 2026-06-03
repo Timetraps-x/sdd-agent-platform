@@ -187,6 +187,10 @@ export function workflowHandoffScopeKey(scope: RuntimeScope, fromStage: SddStage
 }
 
 export async function recordStageRunProjection(projectRoot: string, stageRun: StageRun): Promise<RuntimeProjectionEnvelopeWriteResult<StageRun>> {
+  const existing = await readStageRunProjection(projectRoot, stageRun.scope, stageRun.stage);
+  if (existing && isTerminalStageRunStatus(existing.payload.status) && !isTerminalStageRunStatus(stageRun.status)) {
+    return { envelope: existing, previous: null, staleness: 'fresh', status: 'unchanged' };
+  }
   return recordRuntimeProjectionEnvelope(projectRoot, {
     projectionType: STAGE_RUN_PROJECTION_TYPE,
     scopeKey: stageRunScopeKey(stageRun.scope, stageRun.stage),
@@ -196,6 +200,10 @@ export async function recordStageRunProjection(projectRoot: string, stageRun: St
     generatedAt: stageRun.updatedAt,
     payload: stageRun
   });
+}
+
+function isTerminalStageRunStatus(status: StageRunStatus): boolean {
+  return status === 'completed' || status === 'skipped';
 }
 
 export async function readStageRunProjection(projectRoot: string, scope: RuntimeScope, stage: SddStage): Promise<RuntimeProjectionEnvelope<StageRun> | null> {
@@ -339,7 +347,7 @@ function workflowHandoffInputHash(handoff: WorkflowHandoff): string {
 }
 
 function requiresEvidenceForHandoff(toStage: SddStage): boolean {
-  return toStage === 'test' || toStage === 'goal-verify' || toStage === 'sync-back' || toStage === 'ship';
+  return toStage === 'test' || toStage === 'goal-verify' || toStage === 'ship';
 }
 
 function isSubagentRole(role: string): boolean {

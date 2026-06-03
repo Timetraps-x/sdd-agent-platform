@@ -50,7 +50,7 @@ The main goals are:
 5. Adopt Claude-style subagent dispatch for isolated, parallel, non-authoritative side work.
 6. Reframe context/token optimization as context load and offload.
 7. Make `/sdd:test` the strict verification-contract consumer, validation evidence runner, and workflow-gate caller.
-8. Defer code graph implementation to Phase 9 while keeping Phase 8 extension points optional and non-blocking.
+8. Defer code graph implementation to Phase 10 while keeping Phase 8 extension points optional and non-blocking.
 9. Keep the user-facing `/sdd:` lifecycle simple and clean.
 10. Keep workflow progression controllable while allowing automation inside each approved lifecycle stage.
 
@@ -63,7 +63,7 @@ Phase 8 will not:
 - Let subagents own lifecycle control.
 - Default subagents to independent worktrees.
 - Build a broad agent marketplace.
-- Implement code graph signal providers; this is deferred to Phase 9 after Phase 8 consumers stabilize.
+- Implement code graph signal providers; this is deferred to Phase 10 after Phase 8 consumers stabilize.
 - Keep `TokenHealth` or `ContextBudget` as the primary context optimization vocabulary.
 - Keep standalone `/sdd:verify` as a primary slash lifecycle command.
 - Replace contracts, runtime state, and evidence with prompt-only orchestration.
@@ -544,7 +544,7 @@ Batch 3:
 - Context load/offload runtime
 
 Batch 4:
-- Final integration, documentation, regression hardening, and Phase 9 code graph handoff
+- Final integration, documentation, regression hardening, and Phase 10 code graph handoff
 ```
 
 ### 14.2 Backward compatibility
@@ -595,7 +595,7 @@ Tasks should be generated in dependency order, not by file area alone:
 4. Stage handoff comes after risk, because handoff must validate against lifecycle decision.
 5. Work unit and subagent runtime come after stage handoff, because subagents are stage-internal work and must not own lifecycle control.
 6. Context offload follows work units, because high context load should dispatch or summarize through work units/subagents.
-7. Code graph is deferred to Phase 9 because it should consume stabilized Phase 8 risk/context/test-impact extension points rather than define them prematurely.
+7. Code graph is deferred to Phase 10 because it should consume stabilized Phase 8 risk/context/test-impact extension points rather than define them prematurely.
 8. Status/doctor/ship integration should be layered after each core model has stable projections.
 
 Recommended future `/sdd:tasks` workstreams:
@@ -609,7 +609,7 @@ Recommended future `/sdd:tasks` workstreams:
 6. Add stage run and workflow handoff projections and diagnostics.
 7. Add work unit, subagent definition/dispatch/result contracts and policy enforcement.
 8. Add context load/offload decisions and scoped context handoff.
-9. Prepare Phase 9 code graph handoff without implementing graph providers in Phase 8.
+9. Prepare Phase 10 code graph handoff without implementing graph providers in Phase 8.
 10. Update docs, generated AI entries, and regression smokes.
 ```
 
@@ -622,7 +622,7 @@ These do not block task generation at the workstream level, but should be resolv
 - Exact persistence boundary: which models remain projection-only in Phase 8 and which graduate to schema tables.
 - Exact compatibility lifetime for `sdd verify task`.
 - Exact test path policy for `test-writer` subagents.
-- Exact Phase 9 code graph scope and first-language baseline.
+- Exact Phase 10 code graph scope and first-language baseline.
 - Exact CLI diagnostic command names for risk/stage/handoff/work-unit inspection.
 
 ### 17.2 Task readiness
@@ -746,7 +746,7 @@ Recommended thresholds:
 
 Subagent dispatch should only be recommended when expected offload benefit is higher than orchestration overhead.
 
-### 18.7 Phase 9 code graph handoff
+### 18.7 Phase 10 code graph handoff
 
 Code graph implementation is deferred out of Phase 8. Phase 8 should keep optional extension points where risk, context, and evidence runtimes may later consume graph signals, but those extension points must be absent-safe: missing graph data cannot block Phase 8 gates.
 

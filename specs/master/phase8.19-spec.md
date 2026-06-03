@@ -66,4 +66,4 @@ not_started
 - `/sdd:test` 自动改合约。
 - validation 结果自动写回 `tasks.md`。
 - sync-back happy path。
-- Phase 9 code graph gate。
+- Phase 10 code graph gate。

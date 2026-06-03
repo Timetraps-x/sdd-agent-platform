@@ -27,11 +27,12 @@ export function synthesizeWorkflowGateDecision(packet: WorkflowGateEvidencePacke
     forbiddenNextActions,
     humanRequired,
     reasons: decisionReasons(status, hardBlocks, warnings, advisorSummary),
-    evidenceRefs: sortedUnique([...packet.canonicalEvidenceRefs, ...packet.fanInEvidenceSets.flatMap((set) => [...set.evidenceRefs, ...set.canonicalEvidenceRefs])]),
+    evidenceRefs: sortedUnique(selectedEvidenceRefs(packet)),
     payload: {
       contract: WORKFLOW_GATE_RUNTIME_CONTRACT_VERSION,
       packetId: packet.packetId,
-      workflowScope: packet.workflowScope
+      workflowScope: packet.workflowScope,
+      evidenceBinding: gateEvidenceBinding(packet)
     }
   };
 }
@@ -65,10 +66,14 @@ export function inputHash(packet: WorkflowGateEvidencePacket): string {
     durableGaps: packet.durableGaps,
     dependencyBlockers: packet.dependencyBlockers,
     affectedFileConflicts: packet.affectedFileConflicts,
-    syncBackDecision: packet.syncBackDecision,
-    syncBackDecisions: packet.syncBackDecisions,
     fanInEvidenceSets: packet.fanInEvidenceSets,
     advisorAssessments: packet.advisorAssessments,
+    selectedEvidence: {
+      source: packet.selectedEvidence.source,
+      evidenceSetId: packet.selectedEvidence.evidenceSet?.evidenceSetId ?? null,
+      selectedEvidenceSetId: packet.selectedEvidence.pointer?.selectedEvidenceSetId ?? null,
+      payloads: packet.selectedEvidence.payloads.map((payload) => ({ payloadId: payload.payloadId, logicalRef: payload.logicalRef, digest: payload.digest, status: payload.status }))
+    },
     canonicalEvidenceRefs: packet.canonicalEvidenceRefs,
     requiredArtifactRefs: packet.requiredArtifactRefs,
     artifactPayloadHealth: packet.artifactPayloadHealth,
@@ -113,7 +118,7 @@ function allowedActions(status: WorkflowGateStatus, packet: WorkflowGateEvidence
 
 function forbiddenActions(status: WorkflowGateStatus, packet: WorkflowGateEvidencePacket): string[] {
   if (status === 'BLOCKED') {
-    return ['ship', 'sync-back-apply', 'mark-task-complete', 'stage-pass'];
+    return ['ship', 'truth-alignment-approval', 'mark-task-complete', 'stage-pass'];
   }
   if (status === 'HUMAN_REQUIRED') {
     return ['satisfy-with-role-result', 'satisfy-with-subagent-output'];
@@ -121,7 +126,7 @@ function forbiddenActions(status: WorkflowGateStatus, packet: WorkflowGateEviden
   if (status === 'ADVISORY_ONLY') {
     return ['treat-advisor-as-pass'];
   }
-  return status === 'WARN' ? ['ship', 'sync-back-apply', 'mark-task-complete', 'stage-pass'] : packet.decisionKind === 'ship' ? [] : ['skip-evidence-recording'];
+  return status === 'WARN' ? ['ship', 'truth-alignment-approval', 'mark-task-complete', 'stage-pass'] : packet.decisionKind === 'ship' ? [] : ['skip-evidence-recording'];
 }
 
 function decisionReasons(status: WorkflowGateStatus, hardBlocks: WorkflowGateHardCheck[], warnings: WorkflowGateHardCheck[], advisorSummary: WorkflowGateAdvisorSummary): string[] {
@@ -138,6 +143,40 @@ function decisionReasons(status: WorkflowGateStatus, hardBlocks: WorkflowGateHar
     return [`advisor=${advisorSummary.status}`];
   }
   return [`runtime_policy produced ${status}`];
+}
+
+function selectedEvidenceRefs(packet: WorkflowGateEvidencePacket): string[] {
+  return packet.selectedEvidence.payloads.map((payload) => payload.logicalRef);
+}
+
+function gateEvidenceBinding(packet: WorkflowGateEvidencePacket): Record<string, unknown> {
+  const selectedRefs = packet.selectedEvidence.payloads.map((payload) => ({
+    payloadId: payload.payloadId,
+    logicalRef: payload.logicalRef,
+    digest: payload.digest,
+    status: payload.status
+  }));
+  return {
+    contract: 'sdd-gate-evidence-binding-v1',
+    branch: packet.partition,
+    gate: packet.decisionKind,
+    selectionPointerRef: packet.selectedEvidence.pointer ? `selection:${packet.selectedEvidence.pointer.scopeKind}:${packet.selectedEvidence.pointer.scopeId}` : null,
+    acceptedEvidenceSetRef: packet.selectedEvidence.evidenceSet?.evidenceSetId ?? null,
+    source: packet.selectedEvidence.source,
+    selectedRefs,
+    blockedRefs: packet.hardChecks.flatMap((check) => check.refs),
+    selectionReasons: sortedUnique([packet.selectedEvidence.pointer?.reason ?? '', ...evidenceSetSelectionReasons(packet.selectedEvidence.evidenceSet?.payload)]),
+    decision: packet.hardChecks.some((check) => check.severity === 'blocked') ? 'blocked' : 'pass',
+    reasons: packet.hardChecks.map((check) => `${check.code}: ${check.message}`)
+  };
+}
+
+function evidenceSetSelectionReasons(payload: unknown): string[] {
+  if (!payload || typeof payload !== 'object') {
+    return [];
+  }
+  const reasons = (payload as { selectionReasons?: unknown }).selectionReasons;
+  return Array.isArray(reasons) ? reasons.filter((reason): reason is string => typeof reason === 'string') : [];
 }
 
 function sortedUnique(values: string[]): string[] {

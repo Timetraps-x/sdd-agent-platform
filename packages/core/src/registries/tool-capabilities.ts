@@ -34,7 +34,7 @@ const BUILT_IN_TOOL_CAPABILITIES: ToolCapability[] = [
     defaultAvailable: true,
     allowedStages: ['do', 'verify', 'doctor'],
     requiredEvidence: ['sdd-result artifact', 'run event log', 'doctor report'],
-    forbiddenUses: ['delete run evidence', 'auto apply sync-back', 'mark acceptance without validator evidence']
+    forbiddenUses: ['delete run evidence', 'claim truth-alignment approval', 'mark acceptance without validator evidence']
   },
   {
     id: 'browser-ui-check',
@@ -87,9 +87,9 @@ const BUILT_IN_TOOL_CAPABILITIES: ToolCapability[] = [
     summary: 'Read and update local SDD runtime state, semantic docs, artifacts, and generated entries through explicit commands.',
     sideEffect: 'command_execution',
     defaultAvailable: true,
-    allowedStages: ['status', 'do', 'verify', 'sync-back', 'doctor'],
+    allowedStages: ['status', 'do', 'test', 'goal-verify', 'ship', 'doctor'],
     requiredEvidence: ['command output', 'state/event/artifact path when runtime changes'],
-    forbiddenUses: ['unapproved complex sync-back apply', 'automatic commit or push', 'background write orchestration']
+    forbiddenUses: ['unapproved truth-alignment approval', 'automatic commit or push', 'background write orchestration']
   },
   {
     id: 'validation-command',

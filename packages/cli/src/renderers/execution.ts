@@ -41,7 +41,7 @@ export function renderForegroundSubagentRunResult(result: ForegroundSubagentRunR
     }
     renderIssues(lines, agent.issues.map((issue) => ({ field: `${agent.agent}.${issue.field}`, message: issue.message, recommendation: issue.recommendation })));
   }
-  lines.push('note=foreground subagents collect non-authoritative evidence only; they do not approve, sync-back, or ship.');
+  lines.push('note=foreground subagents collect non-authoritative evidence only; they do not approve or ship.');
   return lines.join('\n');
 }
 

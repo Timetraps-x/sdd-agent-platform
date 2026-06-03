@@ -71,19 +71,28 @@ export async function buildEvidenceSummaryProjection(projectRoot: string, option
   const admittedClaims = await readRuntimeEvidenceClaims(projectRoot, state.runId, taskId ?? null);
   const artifactIngestions = Object.values(state.artifactIngestions ?? {}).filter((record) => !taskId || record.task === taskId);
   const artifacts = state.artifacts.filter((artifact) => !taskId || artifact.task === taskId);
+  const branch = state.gitBranch ?? state.partition ?? 'unscoped';
   const ledgerArtifactRefs = invocationLedger
     .filter((entry) => entry.kind === 'artifact_hash' && entry.artifactPath)
-    .map((entry) => ({ path: entry.artifactPath as string, kind: 'artifact' as const }));
-  const branchEvidenceRoot = `.sdd/runs/${branchToSafePartition(state.gitBranch ?? state.partition ?? 'unscoped')}/evidence`;
-  const artifactSourceRefs = [
-    ...artifacts.map((artifact) => ({ path: `${branchEvidenceRoot}/${artifact.path}`, kind: 'artifact' as const })),
-    ...ledgerArtifactRefs.map((artifact) => ({ path: `${branchEvidenceRoot}/${artifact.path}`, kind: artifact.kind }))
+    .map((entry) => ({
+      path: stageEvidenceDisplayRefForRuntimeArtifact(branch, entry.artifactPath as string, 'artifact'),
+      kind: 'artifact' as const,
+      hash: entry.outputHash ?? null
+    }));
+  const artifactSourceRefs = artifacts.map((artifact) => ({ path: stageEvidenceDisplayRefForRuntimeArtifact(branch, artifact.path, artifact.kind), kind: 'artifact' as const }));
+  const hashedArtifactSourceRefs: ContextSourceRef[] = ledgerArtifactRefs
+    .filter((artifact): artifact is { path: string; kind: 'artifact'; hash: string } => artifact.hash !== null)
+    .map((artifact) => ({ path: artifact.path, kind: artifact.kind, hash: artifact.hash }));
+  const unresolvedArtifactSourceRefs = [
+    ...artifactSourceRefs,
+    ...ledgerArtifactRefs.filter((artifact) => artifact.hash === null).map((artifact) => ({ path: artifact.path, kind: artifact.kind }))
   ];
   const sources = await uniqueContextSourceRefs([
     await contextSourceRefForProjectPath(projectRoot, `.sdd/runtime.sqlite`, 'run_state'),
     await contextSourceRefForProjectPath(projectRoot, `.sdd/runtime.sqlite`, 'command_output'),
     await contextSourceRefForProjectPath(projectRoot, `.sdd/runtime.sqlite`, 'ledger'),
-    ...(await Promise.all(artifactSourceRefs.map((artifact) => contextSourceRefForProjectPath(projectRoot, artifact.path, artifact.kind))))
+    ...hashedArtifactSourceRefs,
+    ...(await Promise.all(unresolvedArtifactSourceRefs.map((artifact) => contextSourceRefForProjectPath(projectRoot, artifact.path, artifact.kind))))
   ]);
   const issueCodes = uniqueEvidenceIssueCodes(artifactIngestions.flatMap((record) => record.issues));
   const passCount = Math.max(admittedClaims.filter((claim) => claim.status === 'PASS').length, artifactIngestions.filter((record) => record.status === 'accepted' && (record.resultStatus === 'PASS' || record.resultStatus === 'PASS_WITH_GAPS')).length);
@@ -91,8 +100,8 @@ export async function buildEvidenceSummaryProjection(projectRoot: string, option
   const blockedCount = Math.max(admittedClaims.filter((claim) => claim.status === 'BLOCKED').length, artifactIngestions.filter((record) => record.resultStatus === 'BLOCKED' || record.resultStatus === 'TIMED_OUT' || record.resultStatus === 'CANCELLED' || record.gaps.length > 0).length);
   const highlights = [
     `run=${state.runId} status=${state.status} phase=${state.phase ?? 'none'}`,
-    `task=${taskId ?? 'none'} validation=${state.validation.status} sync_back=${state.syncBack.status}`,
-    `artifacts=${artifacts.length} ingestions=${artifactIngestions.length} admitted_claims=${admittedClaims.length} events=${events.length} ledger=${invocationLedger.length}`,
+    `task=${taskId ?? 'none'} validation=${state.validation.status}`,
+    `stage_evidence_refs=${artifacts.length} ingestions=${artifactIngestions.length} admitted_claims=${admittedClaims.length} events=${events.length} ledger=${invocationLedger.length}`,
     `pass=${passCount} blocked=${blockedCount} fail=${failCount}`
   ];
   if (issueCodes.length > 0) {
@@ -118,6 +127,16 @@ export async function buildEvidenceSummaryProjection(projectRoot: string, option
   };
   await recordRuntimeProjection(projectRoot, 'evidence_summary', `${state.runId}:${taskId ?? 'all'}`, projection);
   return projection;
+}
+
+function stageEvidenceDisplayRefForRuntimeArtifact(branch: string, artifactPath: string, kind: string): string {
+  const portablePath = artifactPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (portablePath.startsWith('.sdd/runs/')) {
+    return portablePath;
+  }
+  const fileName = portablePath.split('/').filter(Boolean).pop() ?? 'evidence.md';
+  const stage = kind === 'validation' || kind === 'test-validation' || fileName.startsWith('validation-') || fileName.startsWith('test-validation-') ? 'test' : 'do';
+  return `.sdd/runs/${branchToSafePartition(branch)}/${stage}/${fileName}`;
 }
 
 export async function readRuntimeEvidenceClaims(projectRoot: string, runId: string, taskId: string | null): Promise<EvidenceClaim[]> {

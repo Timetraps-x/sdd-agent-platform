@@ -148,13 +148,13 @@ Phase 8 的真实用户验证 case 已覆盖主链路闭环，但风险模型和
 - validation environment session reuse 被记录，validation evidence 映射回 task + acceptance refs。
 - validation PASS 不等于 task completed；review gate final status 来自 `WorkflowGateDecision`。
 
-### 2.18 Phase 8.18 Workflow UX Consolidation, Migration, and Phase 9 Readiness
+### 2.18 Phase 8.18 Workflow UX Consolidation, Migration, and Phase 10 Readiness
 
 目标效果：
 
 - 普通 UX 固化为 `/sdd:spec` -> `/sdd:plan` -> `/sdd:tasks` -> `/sdd:do` -> `/sdd:test` -> decision card if needed -> `/sdd:ship`。
 - legacy verify/tasks/sync-back/projection/schema 状态有显式 migration/doctor diagnostics，不自动升级为 authoritative PASS。
-- Phase 9 code graph signals 明确为 optional advisory inputs only，不能取代 Phase 8 gate truth。
+- Phase 10 code graph signals 明确为 optional advisory inputs only，不能取代 Phase 8 gate truth。
 
 ### 2.19 Phase 8.19 Tasks / Do / Test Sequential Accumulation and Batch Validation Orchestration
 
@@ -1258,4 +1258,4 @@ Result: PASS, capability_health=pass, release_critical=none
 
 ## 8. Remaining validation note
 
-以上 case 是 Phase 8 的扩展覆盖清单；已验证主链路和部分关键回归，后续应按 B5-B12、E5-E10 继续补自动化/e2e case。Phase 9 code graph 不在本文件验证范围内；Phase 8 对 code graph 保持 absent-safe，只验证当前 orchestration workflow 不依赖 Phase 9 才能运行。
+以上 case 是 Phase 8 的扩展覆盖清单；已验证主链路和部分关键回归，后续应按 B5-B12、E5-E10 继续补自动化/e2e case。Phase 10 code graph 不在本文件验证范围内；Phase 8 对 code graph 保持 absent-safe，只验证当前 orchestration workflow 不依赖 Phase 10 才能运行。

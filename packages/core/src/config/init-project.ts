@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { applyAiToolEntries, type AiProjectionResult, type AiToolSelection } from '../ai-tools.js';
-import { getProjectConfigPath, getRunsDir, getSddDir } from '../runtime-paths.js';
+import { importRuntimeSkillCapability, type RuntimeSkillImportRequest, type RuntimeSkillImportResult } from '../router/runtime-import.js';
+import { getProjectConfigPath, getSddDir } from '../runtime-paths.js';
 import { detectProjectConfig, readProjectConfig, renderProjectConfig } from './project-config.js';
 import { assertSafePathSegment } from '../path-safety.js';
 import { exists } from '../storage/json-io.js';
@@ -27,18 +28,18 @@ export interface InitProjectResult {
   created: boolean;
   documents: InitDocumentsResult;
   aiTools: AiProjectionResult[];
+  skillImports: RuntimeSkillImportResult[];
 }
 
 export async function applyInitDocuments(projectRoot: string, options: { branch: string; force?: boolean; scaffoldDocuments: boolean; docsLanguage: string }): Promise<InitDocumentsResult> {
   assertSafePathSegment(options.branch, 'branch');
   const docsRoot = path.join(projectRoot, 'specs', options.branch);
-  const now = new Date().toISOString();
-  const tasksContent = renderInitTasksDocument(options.branch, now, options.docsLanguage);
+  const tasksContent = renderInitTasksDocument(options.branch, options.docsLanguage);
   const documents = [
-    { name: 'spec.md', content: renderInitSpecDocument(options.branch, now, options.docsLanguage) },
-    { name: 'plan.md', content: renderInitPlanDocument(options.branch, now, options.docsLanguage) },
+    { name: 'spec.md', content: renderInitSpecDocument(options.branch, options.docsLanguage) },
+    { name: 'plan.md', content: renderInitPlanDocument(options.branch, options.docsLanguage) },
     { name: 'tasks.md', content: tasksContent },
-    { name: 'verify.md', content: renderInitVerifyDocument(options.branch, now, options.docsLanguage, tasksContent) }
+    { name: 'verify.md', content: renderInitVerifyDocument(options.branch, options.docsLanguage) }
   ];
 
   if (!options.scaffoldDocuments) {
@@ -82,16 +83,14 @@ export async function applyInitDocuments(projectRoot: string, options: { branch:
   return { branch: options.branch, root: path.relative(projectRoot, docsRoot), documents: reports };
 }
 
-export async function initProject(projectRoot: string, options: { force?: boolean; aiTool?: AiToolSelection; branch?: string; scaffoldDocuments?: boolean } = {}): Promise<InitProjectResult> {
+export async function initProject(projectRoot: string, options: { force?: boolean; aiTool?: AiToolSelection; branch?: string; scaffoldDocuments?: boolean; skillImports?: RuntimeSkillImportRequest[] } = {}): Promise<InitProjectResult> {
   const sddDir = getSddDir(projectRoot);
-  const runsDir = getRunsDir(projectRoot);
   const configPath = getProjectConfigPath(projectRoot);
   const requestedBranch = options.branch?.trim();
   const scaffoldDocuments = options.scaffoldDocuments ?? true;
   const branch = requestedBranch || 'master';
   assertSafePathSegment(branch, 'branch');
-  await mkdir(runsDir, { recursive: true });
-
+  await mkdir(sddDir, { recursive: true });
   let created = false;
   let projectConfig = null;
   if (options.force || !await exists(configPath)) {
@@ -116,5 +115,9 @@ export async function initProject(projectRoot: string, options: { force?: boolea
 
   await mkdir(sddDir, { recursive: true });
   const aiTools = await applyAiToolEntries(projectRoot, { tool: options.aiTool ?? 'auto' });
-  return { configPath, created, documents, aiTools };
+  const skillImports: RuntimeSkillImportResult[] = [];
+  for (const request of options.skillImports ?? []) {
+    skillImports.push(await importRuntimeSkillCapability(projectRoot, { ...request, force: request.force ?? options.force }));
+  }
+  return { configPath, created, documents, aiTools, skillImports };
 }

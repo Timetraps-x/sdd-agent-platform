@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { PROJECT_CONFIG_CONTRACT } from '../../contracts.js';
 import { messageFromError } from '../../contracts/issues.js';
 import { readProjectConfig as readProjectConfigFile } from '../../config/project-config.js';
-import { getProjectConfigPath, getRunsDir } from '../../runtime-paths.js';
+import { getProjectConfigPath, getRunEvidenceRoot } from '../../runtime-paths.js';
 import type { ProjectAgentRuntimeConfig } from '../../router/agent-runtime.js';
 import { parseAgentRuntimeConfig } from '../../router/agent-runtime-config.js';
 import { exists } from '../../storage/json-io.js';
@@ -45,24 +45,24 @@ export async function inspectProjectConfig(projectRoot: string): Promise<{ exist
 }
 
 export async function inspectRunsDirectoryAccess(projectRoot: string): Promise<{ available: boolean; checks: DoctorCheck[] }> {
-  const runsDir = getRunsDir(projectRoot);
-  if (!(await exists(runsDir))) {
+  const stageEvidenceRoot = getRunEvidenceRoot(projectRoot);
+  if (!(await exists(stageEvidenceRoot))) {
     return {
-      available: false,
-      checks: [{ level: 'WARN', check: 'runs_dir', message: '.sdd/runs does not exist yet.', action: 'Run sdd init or sdd run create.' }]
+      available: true,
+      checks: [{ level: 'WARN', check: 'stage_evidence_dir', message: '.sdd/runs/<branch>/<stage> evidence root does not exist yet.', action: 'Let stage-manager or agent-team author accepted evidence under .sdd/runs/<branch>/<stage>/*.md during do/test/ship flow.' }]
     };
   }
 
   try {
-    await access(runsDir, constants.R_OK | constants.W_OK);
+    await access(stageEvidenceRoot, constants.R_OK | constants.W_OK);
     return {
       available: true,
-      checks: [{ level: 'PASS', check: 'runs_dir', message: '.sdd/runs exists and is readable/writable.' }]
+      checks: [{ level: 'PASS', check: 'stage_evidence_dir', message: '.sdd/runs/<branch>/<stage> evidence root exists and is readable/writable.' }]
     };
   } catch {
     return {
       available: false,
-      checks: [{ level: 'FAIL', check: 'runs_dir', message: '.sdd/runs is not readable/writable.', action: 'Fix filesystem permissions for .sdd/runs.' }]
+      checks: [{ level: 'FAIL', check: 'stage_evidence_dir', message: '.sdd/runs/<branch>/<stage> evidence root is not readable/writable.', action: 'Fix filesystem permissions for branch stage evidence under .sdd/runs/<branch>/<stage>/*.md.' }]
     };
   }
 }

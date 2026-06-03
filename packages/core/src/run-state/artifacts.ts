@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { getEvidenceAttachmentPath, getLegacyArtifactPath, getRunRelativeArtifactPath, normalizeArtifactRootRelativePath } from '../runtime-paths.js';
-import { readRuntimeRunState, recordRuntimeArtifactPayload, recordRuntimeEvidenceAttachment, resolveRuntimeArtifactPayload, runtimeScopedId, withRuntimeStore } from '../storage/runtime-store.js';
+import { getBranchStageEvidencePathFromRef, getEvidenceAttachmentPath, getLegacyArtifactPath, getRunRelativeArtifactPath, getRuntimeStorePath, isBranchStageEvidenceRef, normalizeArtifactRootRelativePath, normalizeBranchStageEvidenceRef, toBranchStageEvidenceRef } from '../runtime-paths.js';
+import { readRuntimeRunState, recordRuntimeArtifactPayload, recordRuntimeEvidenceAttachment, resolveRuntimeArtifactPayload, runtimeScopedId, withRuntimeStore, type RuntimeArtifactPayloadRecord } from '../storage/runtime-store.js';
+import type { SddStage } from '../contracts.js';
 import { appendArtifactHashLedgerEntry } from './invocation-ledger.js';
 
 export async function writeArtifact(projectRoot: string, runId: string, artifactRootRelativePath: string, content: string): Promise<{ absolutePath: string; runRelativePath: string }> {
@@ -47,20 +48,144 @@ export async function writeArtifact(projectRoot: string, runId: string, artifact
   return { absolutePath, runRelativePath };
 }
 
+export async function recordStageEvidenceArtifact(projectRoot: string, runId: string, stageEvidenceRef: string, content: string, options: { taskId?: string | null; artifactRole?: string } = {}): Promise<{ absolutePath: string; runRelativePath: string }> {
+  const runRelativePath = normalizeBranchStageEvidenceRef(stageEvidenceRef);
+  const runScope = await resolveRunScope(projectRoot, runId);
+  const taskId = options.taskId ?? runScope.taskId;
+  const contentHash = hashDocumentContent(content);
+  const absolutePath = getBranchStageEvidencePathFromRef(projectRoot, runRelativePath);
+  await mkdir(path.dirname(absolutePath), { recursive: true });
+  await writeFile(absolutePath, content, 'utf8');
+  await appendArtifactHashLedgerEntry(projectRoot, {
+    runId,
+    taskId,
+    branch: runScope.branchSlug,
+    artifactPath: runRelativePath,
+    content,
+    status: 'written'
+  });
+  await recordRuntimeArtifact(projectRoot, { runId, path: runRelativePath, content, status: 'written', taskId });
+  await recordRuntimeArtifactPayload(projectRoot, {
+    payloadId: runtimeScopedId(runId, runRelativePath, contentHash),
+    runId,
+    sourceRunId: runId,
+    branchSlug: runScope.branchSlug,
+    taskId,
+    logicalRef: runRelativePath,
+    physicalPayloadPath: runRelativePath,
+    artifactRole: options.artifactRole ?? artifactKind(runRelativePath),
+    digest: contentHash,
+    status: 'active',
+    payload: { logicalRef: runRelativePath, physicalPayloadPath: runRelativePath, storage: 'stage-evidence', status: 'written' }
+  });
+  await recordRuntimeEvidenceAttachment(projectRoot, {
+    branchSlug: runScope.branchSlug,
+    runId,
+    taskId,
+    kind: options.artifactRole ?? artifactKind(runRelativePath),
+    relativePath: runRelativePath,
+    contentHash,
+    bytes: Buffer.byteLength(content, 'utf8'),
+    payload: { logicalRef: runRelativePath, physicalPayloadPath: runRelativePath, storage: 'stage-evidence', status: 'written' }
+  });
+  return { absolutePath, runRelativePath };
+}
+
+export async function recordRuntimeOnlyArtifact(projectRoot: string, runId: string, artifactRootRelativePath: string, content: string, options: { logicalRef?: string; branch?: string | null; taskId?: string | null; artifactRole?: string } = {}): Promise<{ absolutePath: string; runRelativePath: string }> {
+  const normalized = normalizeArtifactRootRelativePath(artifactRootRelativePath);
+  const runRelativePath = options.logicalRef ?? getRunRelativeArtifactPath(normalized);
+  const runScope = await resolveRunScope(projectRoot, runId);
+  const branchSlug = options.branch ?? runScope.branchSlug;
+  const taskId = options.taskId ?? runScope.taskId;
+  const contentHash = hashDocumentContent(content);
+  const physicalPayloadPath = `runtime.sqlite:${runId}:${runRelativePath}`;
+  await appendArtifactHashLedgerEntry(projectRoot, {
+    runId,
+    taskId,
+    branch: branchSlug,
+    artifactPath: runRelativePath,
+    content,
+    status: 'recorded'
+  });
+  await recordRuntimeArtifact(projectRoot, { runId, path: runRelativePath, content, status: 'recorded', taskId });
+  await recordRuntimeArtifactPayload(projectRoot, {
+    payloadId: runtimeScopedId(runId, runRelativePath, contentHash),
+    runId,
+    sourceRunId: runId,
+    branchSlug,
+    taskId,
+    logicalRef: runRelativePath,
+    physicalPayloadPath,
+    artifactRole: options.artifactRole ?? artifactKind(runRelativePath),
+    digest: contentHash,
+    status: 'active',
+    payload: { logicalRef: runRelativePath, physicalPayloadPath, storage: 'runtime.sqlite', content }
+  });
+  await recordRuntimeEvidenceAttachment(projectRoot, {
+    branchSlug,
+    runId,
+    taskId,
+    kind: options.artifactRole ?? artifactKind(runRelativePath),
+    relativePath: physicalPayloadPath,
+    contentHash,
+    bytes: Buffer.byteLength(content, 'utf8'),
+    payload: { logicalRef: runRelativePath, physicalPayloadPath, storage: 'runtime.sqlite' }
+  });
+  return { absolutePath: `${getRuntimeStorePath(projectRoot)}#${runRelativePath}`, runRelativePath };
+}
+
 export async function readArtifact(projectRoot: string, runId: string, artifactRootRelativePath: string): Promise<string> {
   const normalized = normalizeArtifactRootRelativePath(artifactRootRelativePath);
   const runRelativePath = getRunRelativeArtifactPath(normalized);
-  const payload = await resolveRuntimeArtifactPayload(projectRoot, runId, runRelativePath);
   const runScope = await resolveRunScope(projectRoot, runId);
-  const evidencePath = getEvidenceAttachmentPath(projectRoot, runScope.branchSlug, payload?.physicalPayloadPath ?? runRelativePath);
+  const payload = await resolveRuntimeArtifactPayload(projectRoot, runId, runRelativePath)
+    ?? await resolveRuntimeArtifactPayload(projectRoot, runId, runtimeStageEvidenceRef(runScope.branchSlug, normalized));
+  const payloadContent = runtimePayloadContent(payload);
+  if (payloadContent !== null) {
+    return payloadContent;
+  }
   if (payload) {
-    return readFile(evidencePath, 'utf8');
+    if (isBranchStageEvidenceRef(payload.physicalPayloadPath)) {
+      return readFile(getBranchStageEvidencePathFromRef(projectRoot, payload.physicalPayloadPath), 'utf8');
+    }
+    return readFile(getEvidenceAttachmentPath(projectRoot, runScope.branchSlug, payload.physicalPayloadPath), 'utf8');
   }
+  const stageEvidenceRef = runtimeStageEvidenceRef(runScope.branchSlug, normalized);
   try {
-    return await readFile(evidencePath, 'utf8');
+    return await readFile(getBranchStageEvidencePathFromRef(projectRoot, stageEvidenceRef), 'utf8');
   } catch {
-    return readFile(getLegacyArtifactPath(projectRoot, runId, normalized), 'utf8');
+    try {
+      return await readFile(getEvidenceAttachmentPath(projectRoot, runScope.branchSlug, runRelativePath), 'utf8');
+    } catch {
+      return readFile(getLegacyArtifactPath(projectRoot, runId, normalized), 'utf8');
+    }
   }
+}
+
+function runtimePayloadContent(payload: RuntimeArtifactPayloadRecord | null): string | null {
+  if (!payload || !payload.payload || typeof payload.payload !== 'object' || Array.isArray(payload.payload)) {
+    return null;
+  }
+  const content = (payload.payload as { content?: unknown }).content;
+  return typeof content === 'string' ? content : null;
+}
+
+function runtimeStageEvidenceRef(branch: string, artifactRootRelativePath: string): string {
+  const fileName = path.posix.basename(artifactRootRelativePath.replace(/\\/g, '/'));
+  return toBranchStageEvidenceRef(branch, runtimeStageForArtifact(fileName), fileName);
+}
+
+function runtimeStageForArtifact(fileName: string): SddStage {
+  if (fileName.startsWith('acceptance-coverage-')) {
+    return 'goal-verify';
+  }
+  if (fileName.startsWith('test-') || fileName.startsWith('validation-')) {
+    return 'test';
+  }
+  if (fileName.startsWith('ship-') || fileName.startsWith('release-')) {
+    return 'ship';
+  }
+  return 'do';
 }
 
 function uniquePhysicalPayloadPath(logicalRef: string, runId: string, digest: string): string {
@@ -88,9 +213,6 @@ export function artifactKind(artifactPath: string): string {
   }
   if (fileName.startsWith('gap-report-')) {
     return 'gap-report';
-  }
-  if (fileName === 'sync-back-proposal.md') {
-    return 'sync-back-proposal';
   }
   return 'artifact';
 }

@@ -28,6 +28,23 @@ interface VerifyBatchPlan {
   acceptanceMapping: Map<string, string[]>;
 }
 
+export interface VerifyValidationUnit {
+  validationUnitId: string;
+  timing: string | null;
+  taskIds: string[];
+  checks: string[];
+  forbiddenValidation: string[];
+  requiredArtifacts: string[];
+  acceptanceMapping: Record<string, string[]>;
+}
+
+export interface VerifyValidationUnitList {
+  contract: 'sdd-verify-validation-units-v1';
+  branch: string;
+  verifyContract: VerifyContractInspection;
+  units: VerifyValidationUnit[];
+}
+
 export interface ValidationWavePlan {
   contract: typeof VALIDATION_WAVE_RUNTIME_CONTRACT_VERSION;
   branch: string;
@@ -65,6 +82,19 @@ export interface ValidationWaveRunResult {
   workflowGateDecision: WorkflowGateDecision | null;
   next: string;
 }
+
+export async function listVerifyValidationUnits(projectRoot: string, options: { branch?: string | null } = {}): Promise<VerifyValidationUnitList> {
+  const context = await resolveSddContext(projectRoot, { branch: options.branch ?? undefined, branchSource: options.branch ? 'cli_option' : undefined });
+  const verifyContract = await inspectVerifyContract(projectRoot, { branch: context.partition, branchSource: 'cli_option' });
+  const verifyBatches = await readVerifyBatchPlans(verifyContract);
+  return {
+    contract: 'sdd-verify-validation-units-v1',
+    branch: context.partition,
+    verifyContract,
+    units: Array.from(verifyBatches.values()).map(verifyValidationUnitFromBatch)
+  };
+}
+
 
 export async function planValidationWave(projectRoot: string, options: RunValidationWaveOptions = {}): Promise<ValidationWavePlan> {
   const context = await resolveSddContext(projectRoot, { branch: options.branch ?? undefined, branchSource: options.branch ? 'cli_option' : undefined });
@@ -159,7 +189,7 @@ export async function runValidationWave(projectRoot: string, options: RunValidat
       waveRunId,
       taskIds: plan.taskIds,
       runIds: taskResults.map((result) => result.runId),
-      evidenceRefs: taskResults.flatMap((result) => [result.validationArtifact, result.indexArtifact].filter((ref): ref is string => Boolean(ref)))
+      evidenceRefs: taskResults.flatMap((result) => [result.validationArtifact].filter((ref): ref is string => Boolean(ref)))
     })).decision
     : null;
   const status = finalWaveStatus(validationStatus, workflowGateDecision);
@@ -449,6 +479,19 @@ function serializeVerifyBatchPlan(batch: VerifyBatchPlan): ValidationWavePlan['v
   };
 }
 
+
+function verifyValidationUnitFromBatch(batch: VerifyBatchPlan): VerifyValidationUnit {
+  return {
+    validationUnitId: batch.id,
+    timing: batch.timing,
+    taskIds: batch.tasks,
+    checks: batch.checks,
+    forbiddenValidation: batch.forbiddenValidation,
+    requiredArtifacts: batch.requiredArtifacts,
+    acceptanceMapping: Object.fromEntries(batch.acceptanceMapping)
+  };
+}
+
 function cleanYamlScalar(value: string): string {
   const trimmed = value.trim();
   if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
@@ -494,7 +537,7 @@ function finalWaveStatus(validationStatus: RuntimeValidationWaveStatus, workflow
 
 function nextForValidationWave(status: RuntimeValidationWaveStatus, branch: string, selectionBoundary: ValidationWaveSelectionBoundary, batchId: string | null, wave: number | null, taskIds: string[], workflowGateDecision: WorkflowGateDecision | null): string {
   if (status === 'PASS') {
-    return `sdd ship --branch ${branch} --dry-run`;
+    return `sdd test close --branch ${branch} --target goal-verify --compact-json`;
   }
   if (workflowGateDecision && workflowGateDecision.status !== 'PASS') {
     return `Inspect validation wave gate ${workflowGateDecision.decisionId}, resolve blockers or decision-card requirements, then rerun ${rerunValidationCommand(branch, selectionBoundary, batchId, wave, taskIds)}.`;
@@ -504,10 +547,10 @@ function nextForValidationWave(status: RuntimeValidationWaveStatus, branch: stri
 
 function rerunValidationCommand(branch: string, selectionBoundary: ValidationWaveSelectionBoundary, batchId: string | null, wave: number | null, taskIds: string[]): string {
   if (selectionBoundary === 'batch' && batchId) {
-    return `sdd test batch ${batchId} --branch ${branch}`;
+    return `sdd test ${batchId} --branch ${branch}`;
   }
   if (selectionBoundary === 'tasks' && taskIds.length > 0) {
-    return `sdd test wave --branch ${branch} ${taskIds.map((taskId) => `--task ${taskId}`).join(' ')}`;
+    return `sdd test ${taskIds.length === 1 ? `task-${taskIds[0]}` : taskIds.map((taskId) => `task-${taskId}`).join(',')} --branch ${branch}`;
   }
-  return wave === null ? `sdd test wave --branch ${branch}` : `sdd test wave --branch ${branch} --wave ${wave}`;
+  return wave === null ? `sdd test wave-all --branch ${branch}` : `sdd test wave-${wave} --branch ${branch}`;
 }

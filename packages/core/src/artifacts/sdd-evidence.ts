@@ -214,7 +214,6 @@ export function containsTemplatePlaceholder(value: string): boolean {
 export function isDerivedEvidenceRef(value: string): boolean {
   const normalized = normalizePortablePath(value).toLowerCase();
   return normalized.includes('acceptance-coverage-')
-    || normalized.endsWith('sync-back-proposal.md')
     || normalized.includes('/cache/')
     || normalized.includes('/profile')
     || normalized.endsWith('run-index.json')

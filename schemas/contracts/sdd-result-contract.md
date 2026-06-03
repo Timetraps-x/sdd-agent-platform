@@ -5,14 +5,14 @@
 - contract: `sdd-result-v1`
 - version: `1.3.0`
 - phase: `1.3`
-- storage: artifact Markdown fenced block
-- owner: `core/artifact`
-- writer: agents/runtime outputs
-- readers: artifact validator, doctor, sync-back, future graph
+- storage: stage evidence Markdown fenced block
+- owner: `core/evidence-result`
+- writer: agents/stage-manager outputs
+- readers: evidence selector, doctor, workflow gate, future graph
 
 ## Purpose
 
-`sdd-result` is the structured result block embedded in agent and validation artifacts. It provides machine-readable evidence metadata while keeping the artifact human-readable.
+`sdd-result` is the structured result block embedded in agent-authored stage evidence. It provides machine-readable evidence metadata while keeping the evidence human-readable.
 
 ## Required Block
 
@@ -24,7 +24,7 @@ agent: reviewer
 task: T1
 status: PASS
 artifacts:
-  - artifacts/review-T1.md
+  - .sdd/runs/<branch>/do/code-review-v1.md
 ```
 ````
 
@@ -39,7 +39,7 @@ TIMED_OUT
 CANCELLED
 ```
 
-## Recommended Artifact Sections
+## Recommended Stage Evidence Sections
 
 ```markdown
 ## Status
@@ -52,7 +52,7 @@ Short conclusion.
 
 ## Evidence
 
-Evidence paths, diff summary, command output summary, or observations.
+Stage evidence refs, diff summary, command output summary, or observations.
 
 ## Acceptance Mapping
 
@@ -63,24 +63,24 @@ Evidence paths, diff summary, command output summary, or observations.
 Open or deferred gaps, or `None`.
 ```
 
-## Path Canonicalization
+## Evidence Reference Canonicalization
 
-Use one canonical path scope per field to avoid duplicate prefixing:
+Use repo-relative stage evidence refs plus hashes for workflow-affecting evidence:
 
 | Field/context | Canonical form | Example |
 |---|---|---|
-| runtime core helper input for artifact create/read | artifact-root-relative | `review-T3.md` |
-| `sdd-result.artifacts` and event/state artifact references inside a run | run-relative | `artifacts/review-T3.md` |
-| Markdown references from documents outside the run directory | repo-relative | `.sdd/runs/<run_id>/artifacts/review-T3.md` |
+| `sdd-result.artifacts` and event/state evidence references | repo-relative stage evidence ref | `.sdd/runs/<branch>/do/code-review-v1.md` |
+| SQLite selected evidence pointers | ref/hash/status tuple | `{ "ref": ".sdd/runs/<branch>/test/validation-v1.md", "hash": "sha256", "status": "accepted" }` |
+| Human-readable evidence sections | repo-relative ref or source path | `.sdd/runs/<branch>/ship/readiness-v1.md` |
 
-Do not pass `artifacts/review-T3.md` to a helper that already receives `artifactRoot`; do not write `.sdd/runs/<run_id>/artifacts/...` inside run-local records unless the field explicitly asks for repo-relative output.
+Do not use legacy generic artifact-directory paths for new workflow-affecting evidence.
 
 ## Rules
 
 - `agent`, `task`, `status`, `version`, and `artifacts` are required.
-- Artifact paths in `artifacts` must stay under the current run artifact directory and should use run-relative form (`artifacts/<file>`).
+- Paths in `artifacts` must use repo-relative stage evidence refs under `.sdd/runs/<branch>/<stage>/*.md`.
 - `PASS` requires evidence; absence of evidence should become `PASS_WITH_GAPS`, `FAIL`, or `BLOCKED`.
-- Phase 1.3 defines the block only; validation implementation belongs to Phase 1.6/1.9.
+- Phase 9.23 defines active evidence refs; validation implementation belongs to the runtime evidence selector and workflow gate.
 
 ## Extension Points
 

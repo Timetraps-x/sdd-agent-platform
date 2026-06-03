@@ -41,16 +41,24 @@ export async function lookupEvidence(projectRoot: string, filters: EvidenceLooku
     generatedAt: new Date().toISOString(),
     retrievalMemoryOnly: true,
     gateTruthAuthority: false,
-    reason: 'Evidence Lookup is retrieval memory over SQLite metadata and payload refs; PASS, verify, and sync-back authority must use runtime evidence gates.',
+    reason: 'Evidence Lookup is retrieval memory over SQLite metadata and payload refs; PASS, verify, and truth-alignment authority must use runtime evidence gates.',
     filters,
     payloads: filtered,
     resolvedPayloads,
-    counts: {
-      active: filtered.filter((payload) => payload.status === 'active').length,
-      candidate: filtered.filter((payload) => payload.status === 'candidate').length,
-      rejected: filtered.filter((payload) => payload.status === 'rejected').length,
-      superseded: filtered.filter((payload) => payload.status === 'superseded').length
-    }
+    counts: countByStatus(filtered)
+  };
+}
+
+function countByStatus(payloads: RuntimeArtifactPayloadRecord[]): Record<RuntimeArtifactPayloadStatus, number> {
+  return {
+    active: payloads.filter((payload) => payload.status === 'active').length,
+    candidate: payloads.filter((payload) => payload.status === 'candidate').length,
+    partial: payloads.filter((payload) => payload.status === 'partial').length,
+    active_attempt: payloads.filter((payload) => payload.status === 'active_attempt').length,
+    rejected: payloads.filter((payload) => payload.status === 'rejected').length,
+    superseded: payloads.filter((payload) => payload.status === 'superseded').length,
+    quarantined: payloads.filter((payload) => payload.status === 'quarantined').length,
+    stale: payloads.filter((payload) => payload.status === 'stale').length
   };
 }
 

@@ -26,7 +26,7 @@ export interface ContextOffloadDecision {
   scope: RuntimeScope;
   action: ContextOffloadAction;
   loadSignalRef: RuntimeRef;
-  requiredBefore: 'stage-output' | 'handoff' | 'sync-back' | 'ship' | 'never';
+  requiredBefore: 'stage-output' | 'handoff' | 'ship' | 'never';
   inlineRefs: RuntimeRef[];
   summarizeRefs: RuntimeRef[];
   dispatchRefs: RuntimeRef[];

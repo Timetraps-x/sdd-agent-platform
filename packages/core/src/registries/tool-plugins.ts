@@ -36,7 +36,7 @@ const BUILT_IN_TOOL_PLUGIN_CONTRACTS: ToolPluginContract[] = [
     loadMode: 'static_manifest',
     checksum: null,
     requiredEvidence: ['sdd-result artifact', 'run event log', 'doctor report'],
-    forbiddenUses: ['dynamic plugin execution', 'delete run evidence', 'auto apply sync-back', 'background write orchestration']
+    forbiddenUses: ['dynamic plugin execution', 'delete run evidence', 'claim truth-alignment approval', 'background write orchestration']
   },
   {
     id: 'browser-ui-check-adapter',
@@ -96,7 +96,7 @@ const BUILT_IN_TOOL_PLUGIN_CONTRACTS: ToolPluginContract[] = [
     loadMode: 'static_manifest',
     checksum: null,
     requiredEvidence: ['command output', 'state/event/artifact path when runtime changes'],
-    forbiddenUses: ['dynamic plugin execution', 'unapproved complex sync-back apply', 'automatic commit or push', 'background write orchestration']
+    forbiddenUses: ['dynamic plugin execution', 'unapproved truth-alignment approval', 'automatic commit or push', 'background write orchestration']
   },
   {
     id: 'validation-command-runner',

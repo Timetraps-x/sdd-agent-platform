@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { listDelegationQueueItems } from '../delegation/queue.js';
 import { readAllRunStates } from '../run-state/run-state.js';
 
-export type GovernancePolicyOperation = 'background_executor' | 'wave_executor' | 'sync_back_apply' | 'destructive_git' | 'external_interaction' | 'cleanup';
+export type GovernancePolicyOperation = 'background_executor' | 'wave_executor' | 'destructive_git' | 'external_interaction' | 'cleanup';
 export type GovernancePolicyDecisionStatus = 'allow' | 'block' | 'confirm';
 
 export interface GovernancePolicy {
@@ -69,7 +69,7 @@ const BUILT_IN_GOVERNANCE_POLICY: GovernancePolicy = {
     maxWaveExecutors: 1
   },
   manualConfirmation: {
-    operations: ['sync_back_apply', 'destructive_git', 'external_interaction', 'cleanup'],
+    operations: ['destructive_git', 'external_interaction', 'cleanup'],
     workerAdapters: ['manual-handoff-worker'],
     riskTags: ['database', 'security', 'permission', 'external', 'destructive-git', 'data-loss']
   },

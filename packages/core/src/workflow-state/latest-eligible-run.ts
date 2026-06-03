@@ -10,7 +10,6 @@ export interface LatestEligibleRunCandidate {
   runId: string;
   runStatus: RunState['status'];
   validationStatus: RunState['validation']['status'];
-  syncBackStatus: RunState['syncBack']['status'];
   affectedFiles: string[];
   updatedAt: string;
   compatibility: DocumentCompatibilityClass;
@@ -54,7 +53,7 @@ export function selectLatestEligibleRunsByTask(input: { states: RunState[]; mode
 
 function latestEligibleCandidate(state: RunState, model: SddTaskModel): LatestEligibleRunCandidate {
   const compatibility = classifyDocumentCompatibility(state, model);
-  const reasons = candidateRejectionReasons(state, compatibility);
+  const reasons = candidateRejectionReasons(state, model, compatibility);
   return {
     partition: state.partition ?? model.branch,
     gitBranch: state.gitBranch,
@@ -62,7 +61,6 @@ function latestEligibleCandidate(state: RunState, model: SddTaskModel): LatestEl
     runId: state.runId,
     runStatus: state.status,
     validationStatus: state.validation.status,
-    syncBackStatus: state.syncBack.status,
     affectedFiles: state.affectedFiles,
     updatedAt: state.updatedAt,
     compatibility,
@@ -83,14 +81,21 @@ export function classifyDocumentCompatibility(state: RunState, model: SddTaskMod
   const planMismatch = snapshot.planContractHash !== null
     ? documentHashMismatch(snapshot.planContractHash, model.documents.planContractHash ?? null)
     : documentHashMismatch(snapshot.planHash, model.documents.planHash ?? null);
+  const task = (state.taskId ?? state.currentTask) ? model.tasks.find((candidate) => candidate.id === (state.taskId ?? state.currentTask)) ?? null : null;
+  const taskContractMismatch = snapshot.taskContractHash !== null && task
+    ? documentHashMismatch(snapshot.taskContractHash, task.contractHash)
+    : false;
   const tasksSemanticMismatch = snapshot.tasksContractHash !== null
-    ? documentHashMismatch(snapshot.tasksContractHash, model.documents.tasksContractHash ?? null)
+    ? documentHashMismatch(snapshot.tasksContractHash, model.documents.tasksContractHash ?? null) && !runTaskContractStillCompatible(state, task)
     : false;
   const tasksDocMismatch = documentHashMismatch(snapshot.tasksHash, model.documents.tasksHash ?? null);
   if (specMismatch || planMismatch) {
     return 'strict_stale';
   }
-  if (model.documents.planStale || model.documents.tasksStale) {
+  if (model.documents.planStale || model.documents.verifyStale) {
+    return 'strict_stale';
+  }
+  if (taskContractMismatch) {
     return 'strict_stale';
   }
   if (tasksSemanticMismatch) {
@@ -102,7 +107,7 @@ export function classifyDocumentCompatibility(state: RunState, model: SddTaskMod
   return 'compatible';
 }
 
-function candidateRejectionReasons(state: RunState, compatibility: DocumentCompatibilityClass): string[] {
+function candidateRejectionReasons(state: RunState, model: SddTaskModel, compatibility: DocumentCompatibilityClass): string[] {
   const reasons: string[] = [];
   if (state.status === 'archived') {
     reasons.push('Run is archived.');
@@ -117,12 +122,75 @@ function candidateRejectionReasons(state: RunState, compatibility: DocumentCompa
     reasons.push(`Run validation status is ${state.validation.status}.`);
   }
   if (compatibility === 'strict_stale') {
-    reasons.push('Run document compatibility is strict_stale.');
+    reasons.push(...strictStaleReasons(state, model));
   }
   if (compatibility === 'incompatible') {
     reasons.push('Run document compatibility is incompatible.');
   }
   return reasons;
+}
+
+function strictStaleReasons(state: RunState, model: SddTaskModel): string[] {
+  const snapshot = state.documentSnapshot;
+  const reasons: string[] = [];
+  if (documentHashMismatch(snapshot.specContractHash ?? snapshot.specHash, snapshot.specContractHash !== null ? model.documents.specContractHash ?? null : model.documents.specHash ?? null)) {
+    reasons.push('Run document compatibility is strict_stale: spec hash drift.');
+  }
+  if (documentHashMismatch(snapshot.planContractHash ?? snapshot.planHash, snapshot.planContractHash !== null ? model.documents.planContractHash ?? null : model.documents.planHash ?? null)) {
+    reasons.push('Run document compatibility is strict_stale: plan hash drift.');
+  }
+  const task = (state.taskId ?? state.currentTask) ? model.tasks.find((candidate) => candidate.id === (state.taskId ?? state.currentTask)) ?? null : null;
+  if (snapshot.taskContractHash !== null && task && documentHashMismatch(snapshot.taskContractHash, task.contractHash)) {
+    reasons.push('Run document compatibility is strict_stale: task contract hash drift.');
+  }
+  if (snapshot.tasksContractHash !== null && documentHashMismatch(snapshot.tasksContractHash, model.documents.tasksContractHash ?? null) && !runTaskContractStillCompatible(state, task)) {
+    reasons.push('Run document compatibility is strict_stale: tasks contract hash drift.');
+  }
+  if (snapshot.tasksContractHash === null && documentHashMismatch(snapshot.tasksHash, model.documents.tasksHash ?? null) && !runTaskContractStillCompatible(state, task)) {
+    reasons.push('Run document compatibility is strict_stale: tasks semantic hash drift.');
+  }
+  if (model.documents.planStale) {
+    reasons.push('Run document compatibility is strict_stale: plan contract hash drift.');
+  }
+  if (model.documents.verifyStale) {
+    reasons.push('Run document compatibility is strict_stale: verify contract hash drift.');
+  }
+  return reasons.length > 0 ? reasons : ['Run document compatibility is strict_stale.'];
+}
+
+function runTaskContractStillCompatible(state: RunState, task: SddTaskModel['tasks'][number] | null): boolean {
+  if (!task) {
+    return false;
+  }
+  const snapshot = state.documentSnapshot;
+  if (snapshot.taskContractHash !== null) {
+    return !documentHashMismatch(snapshot.taskContractHash, task.contractHash);
+  }
+  if (state.affectedFiles.length > 0 && !sameStringList(state.affectedFiles, task.affectedFiles)) {
+    return false;
+  }
+  const runtime = state.tasks[task.id];
+  if (runtime) {
+    if ((runtime.validationBatch ?? null) !== (task.validationBatch ?? null)) {
+      return false;
+    }
+    if ((runtime.validationTiming ?? 'task_end') !== task.validationTiming) {
+      return false;
+    }
+    if ((runtime.requiresVerifyBeforeNext ?? true) !== task.requiresVerifyBeforeNext) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameStringList(left: string[], right: string[]): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+  const normalizedLeft = [...left].sort();
+  const normalizedRight = [...right].sort();
+  return normalizedLeft.every((value, index) => value === normalizedRight[index]);
 }
 
 function documentHashMismatch(expected: string | null, actual: string | null): boolean {

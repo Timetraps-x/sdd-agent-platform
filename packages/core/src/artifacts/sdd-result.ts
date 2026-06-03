@@ -1,6 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import { SDD_RESULT_CONTRACT, SDD_RESULT_VERSION } from '../contracts.js';
 import { readArtifact } from '../run-state/artifacts.js';
-import { toArtifactRootRelativePath } from '../runtime-paths.js';
+import { getBranchStageEvidencePathFromRef, isBranchStageEvidenceRef, normalizeStageEvidenceOrLegacyArtifactRef, toEvidencePayloadFileName } from '../runtime-paths.js';
 import { validateArtifactTrust } from './sdd-evidence.js';
 import type { ArtifactTrustValidationReport, ContractValidationIssue } from './sdd-evidence.js';
 
@@ -25,29 +26,29 @@ export interface SddResultValidationReport {
 
 export async function validateSddResultArtifact(projectRoot: string, runId: string, runRelativeArtifactPath: string, options: { expectedTask?: string; expectedAgent?: string } = {}): Promise<SddResultValidationReport> {
   const issues: ContractValidationIssue[] = [];
-  let artifactRootRelativePath: string;
+  let evidenceRef: string;
   try {
-    artifactRootRelativePath = toArtifactRootRelativePath(runRelativeArtifactPath);
+    evidenceRef = normalizeStageEvidenceOrLegacyArtifactRef(runRelativeArtifactPath);
   } catch (error) {
-    return { valid: false, result: null, issues: [contractIssue('artifacts', messageFromError(error), 'Use a run-relative artifacts/<file> path; the physical file lives under branch evidence .sdd/runs/<branchSlug>/evidence/artifacts/<file>. Source/test files belong in ## Evidence, not in sdd-result.artifacts.')] };
+    return { valid: false, result: null, issues: [contractIssue('artifacts', messageFromError(error), 'Use a repo-relative stage evidence ref under .sdd/runs/<branch>/<stage>/*.md. Source/test files belong in ## Evidence, not in sdd-result.artifacts.')] };
   }
 
   let raw: string;
   try {
-    raw = await readArtifact(projectRoot, runId, artifactRootRelativePath);
+    raw = await readSddResultEvidence(projectRoot, runId, evidenceRef);
   } catch (error) {
-    return { valid: false, result: null, issues: [contractIssue('artifacts', `Cannot read artifact ${runRelativeArtifactPath}: ${messageFromError(error)}`, `Create the expected artifact in branch evidence and pass the run-relative path ${runRelativeArtifactPath}.`)] };
+    return { valid: false, result: null, issues: [contractIssue('artifacts', `Cannot read evidence ${evidenceRef}: ${messageFromError(error)}`, `Create the expected stage evidence and pass ${evidenceRef}.`)] };
   }
 
   if (raw.trim().length === 0) {
-    issues.push(contractIssue('artifacts', `Artifact ${runRelativeArtifactPath} is empty.`, 'Write non-empty evidence and an sdd-result block.'));
+    issues.push(contractIssue('artifacts', `Evidence ${evidenceRef} is empty.`, 'Write non-empty evidence and an sdd-result block.'));
   }
   const parsed = parseSddResultMarkdown(raw);
   issues.push(...parsed.issues);
   let trust: ArtifactTrustValidationReport | undefined;
   if (parsed.result) {
-    issues.push(...validateSddResult(parsed.result, { ...options, runRelativeArtifactPath }));
-    trust = validateArtifactTrust(raw, parsed.result, runRelativeArtifactPath, options);
+    issues.push(...validateSddResult(parsed.result, { ...options, runRelativeArtifactPath: evidenceRef }));
+    trust = validateArtifactTrust(raw, parsed.result, evidenceRef, options);
     if (!trust.valid) {
       issues.push(...trust.issues);
     }
@@ -135,22 +136,30 @@ function validateSddResultMetadata(metadata: Record<string, string | string[]>):
     issues.push(contractIssue('status', `Unsupported sdd-result status ${status ?? 'missing'}.`, 'Use PASS, PASS_WITH_GAPS, FAIL, BLOCKED, TIMED_OUT, or CANCELLED.'));
   }
   if (artifacts.length === 0) {
-    issues.push(contractIssue('artifacts', 'sdd-result artifacts must contain at least one path.', 'Add the current run-relative artifact path, for example artifacts/<file>. Source/test files belong in ## Evidence.'));
+    issues.push(contractIssue('artifacts', 'sdd-result artifacts must contain at least one evidence ref.', 'Add the current stage evidence ref, for example .sdd/runs/<branch>/<stage>/<file>.md. Source/test files belong in ## Evidence.'));
   }
   for (const artifactPath of artifacts) {
-    validateRunRelativeArtifactReference(artifactPath, issues);
-    if (!artifactPath.replace(/\\/g, '/').startsWith('artifacts/')) {
-      issues.push(contractIssue('artifacts', `Source/test path ${artifactPath} is not a run artifact reference.`, 'Move source/test file citations to ## Evidence; keep only run-relative artifacts/<file> paths in sdd-result.artifacts.'));
-    }
+    validateSddResultEvidenceReference(artifactPath, issues);
   }
   return issues;
 }
 
-function validateRunRelativeArtifactReference(value: string, issues: ContractValidationIssue[], field = 'artifacts'): void {
+async function readSddResultEvidence(projectRoot: string, runId: string, evidenceRef: string): Promise<string> {
+  if (isBranchStageEvidenceRef(evidenceRef)) {
+    try {
+      return await readFile(getBranchStageEvidencePathFromRef(projectRoot, evidenceRef), 'utf8');
+    } catch {
+      return readArtifact(projectRoot, runId, toEvidencePayloadFileName(evidenceRef));
+    }
+  }
+  return readArtifact(projectRoot, runId, toEvidencePayloadFileName(evidenceRef));
+}
+
+function validateSddResultEvidenceReference(value: string, issues: ContractValidationIssue[], field = 'artifacts'): void {
   try {
-    toArtifactRootRelativePath(value);
+    normalizeStageEvidenceOrLegacyArtifactRef(value);
   } catch (error) {
-    issues.push(contractIssue(field, messageFromError(error), 'Use a run-relative artifacts/<file> path inside the active run.'));
+    issues.push(contractIssue(field, messageFromError(error), 'Use a repo-relative stage evidence ref under .sdd/runs/<branch>/<stage>/*.md.'));
   }
 }
 

@@ -4,7 +4,7 @@
 
 降低真实 host subagent 在 foreground 模式下长时间无输出带来的“卡住感”，同时保持 Phase 8 已确立的 evidence/advisory 权威边界：subagent 可以产出候选证据和诊断摘要，但不能推进 lifecycle、stage completion、sync-back 或 ship gate。
 
-本 phase 是 Phase 8.19 之后、Phase 9 Code Graph Signals 之前的后续小阶段；本次仅登记，暂不实现。
+本 phase 是 Phase 8.19 之后、Phase 10 Code Graph Signals 之前的后续小阶段；本次仅登记，暂不实现。
 
 ## Requirements
 
@@ -30,6 +30,6 @@
 
 - 改变 subagent evidence 的权威等级。
 - 让 external/user/global skills 获得 stage/sync-back/ship authority。
-- 引入 Phase 9 code graph gate。
+- 引入 Phase 10 code graph gate。
 - 默认为所有任务启动真实 host subagent。
 - 修复当前环境的模型/gateway 性能或 provider 路由问题。

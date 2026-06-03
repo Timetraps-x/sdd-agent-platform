@@ -9,22 +9,22 @@
 ```text
 用经过调研验证的 lifecycle decision model 判断“当前需求需要多少 SDD”
 用 SDD 文档定义“应该做什么”
-用 runtime state/events/artifacts 定义“实际做到了哪里”
+用 runtime SQLite projections 和 stage evidence 定义“实际做到了哪里”
 用 agent contract 定义“谁能做什么、产出什么证据”
 用 project adapter 定义“不同项目如何验证”
-用 graph-ready metadata 为 Phase 9 代码知识图谱预留演进空间，并通过 Phase 8 先收敛 coding runtime 的风险、证据、上下文和 workflow 消费模型
+用 graph-ready metadata 为后续代码知识图谱预留演进空间，并通过 Phase 8 先收敛 coding runtime 的风险、证据、上下文和 workflow 消费模型
 ```
 
-第一阶段必须先完成 lifecycle decision model 调研、架构基线和 runtime 骨架，再跑通一个真实任务的规格、计划、任务、实现、审查、验证和回写建议闭环；第二阶段产品化全局 CLI、项目 init、AI 工具入口投影、update/doctor 和 instruction API；第三阶段扩展工具、插件、并发和隔离执行；第四阶段补齐 npm published package 分发基线；第五阶段重构为基于 Claude Code 等 AI 工具的 SDD Harness Engineering，定义 context、risk gate、workflow gate、agent registry、task evidence、query/status、eval 和 learning contract；Phase 6 建设 SDD-controlled Agent / Skill Runtime Harness，引入 profile、router、host adapter、execution record、evidence ingestion 和 reuse-first capability catalog；Phase 7 进行 Core Runtime Modularization，把 `packages/core/src/index.ts` 拆成稳定 runtime domain modules；Phase 8 收敛 coding runtime 的 lifecycle、test、sync-back、ship、subagent 和 context 语义；Phase 9 再建设代码图谱信号。
+第一阶段必须先完成 lifecycle decision model 调研、架构基线和 runtime 骨架，再跑通一个真实任务的规格、计划、任务、实现、审查、验证和回写建议闭环；第二阶段产品化全局 CLI、项目 init、AI 工具入口投影、update/doctor 和 instruction API；第三阶段扩展工具、插件、并发和隔离执行；第四阶段补齐 npm published package 分发基线；第五阶段重构为基于 Claude Code 等 AI 工具的 SDD Harness Engineering；Phase 6 建设 SDD-controlled Agent / Skill Runtime Harness；Phase 7 进行 Core Runtime Modularization；Phase 8 收敛 coding runtime 的 lifecycle、test、sync-back、ship、subagent 和 context 语义；Phase 9 建设 Orchestrator / runtime / stage-manager / agent-team 分层的 stage collaboration runtime；Phase 10 再消费 runtime truth 和代码图谱信号作为 advisory inputs。
 
 ## 2. 架构驱动因素
 
 ### 2.1 硬约束
 
 - Phase 1 使用 TypeScript / Node.js 实现平台编排与 runtime。
-- 业务仓库只接入 `.sdd/project.yml`、`specs/<branch>/`、`.sdd/runs/`、artifacts，不复制整个平台。
-- 阶段推进必须可控，阶段内可以自动编排。
-- Markdown 是 SDD 语义事实源；runtime state/events/artifacts 是执行事实源。
+- 业务仓库只接入 `.sdd/project.yml`、`.sdd/runtime.sqlite`、`specs/<branch>/`、`.sdd/runs/<branch>/<stage>/`；不复制整个平台。
+- 阶段推进必须可控，阶段内可以自动编排，阶段间必须通过 Orchestrator + runtime 手动路由。
+- Markdown 是 SDD 语义事实源和 stage evidence surface；runtime SQLite projections 是 workflow truth / gate truth。
 - 不把平台做成巨型 prompt 工程。
 - Phase 1 不做 plugin loader、tool registry、background write、默认 worktree、自动 commit/push/merge、dashboard、run database。
 - 高风险动作继续依赖 Claude Code 原生权限、用户审批、settings、hooks。
@@ -34,7 +34,7 @@
 
 | 目标 | 含义 |
 |---|---|
-| 可恢复 | 中断后能通过 state/events/artifacts 判断执行进度和缺口。 |
+| 可恢复 | 中断后能通过 runtime SQLite projections、events 与 stage evidence 判断执行进度和缺口。 |
 | 可审计 | 每次阶段推进、agent 产出、gap、validation 都有 artifact 或 event。 |
 | 可验证 | validator 映射 acceptance，不只看命令是否成功。 |
 | 可演进 | Phase 2/3/4 能接入而不推翻 Phase 1 contract。 |
@@ -138,7 +138,7 @@
 - 不引入 Temporal server/worker 集群。
 - 不把 Phase 1 做成分布式工作流系统。
 
-原因：Temporal 的思想适合状态可靠性，但其基础设施复杂度远超 Phase 1 需求。Phase 1 使用 `events.jsonl` 即可实现轻量审计和恢复。
+原因：Temporal 的思想适合状态可靠性，但其基础设施复杂度远超本项目当前需求；平台以 `.sdd/runtime.sqlite` 的 event/projection ledger 承载审计和恢复。
 
 ### 3.7 Dagger
 
@@ -201,7 +201,7 @@ Runtime CLI Layer
   v
 Core Domain Layer
   packages/core
-  project config / lifecycle decision / spec docs / task model / run state / events / artifacts / doctor / validation contracts
+  project config / lifecycle decision / spec docs / task model / runtime.sqlite / stage evidence / doctor / validation contracts
   |
   +--------------------+
   |                    |
@@ -209,7 +209,7 @@ Core Domain Layer
 Project Workspace      Platform Asset Pack
 .sdd/                  commands/ agents/ workflows/ templates/ adapters/ schemas/
 specs/                 versioned contracts
-artifacts/
+.sdd/runs/
   |
   v
 Future Layers
@@ -221,19 +221,19 @@ Entry Projection Layer -> Tool & Plugin Layer -> Worktree/Concurrency Layer -> P
 | 层 | Owner | 责任 | 写入/读取 | 不负责 |
 |---|---|---|---|---|
 | Commands / Skills | Claude Code command asset | 用户交互入口、收集最小 signals、触发 lifecycle decision、组织 prompt、调用 CLI、请求 checkpoint | 读取 project config、spec artifacts、runtime status；写入用户确认和 command-level artifact | 长期状态机、复杂解析、核心 contract 规则、直接绕过 hard gate |
-| Lifecycle Decision | Core contract + command gate | 判断最短安全路径、执行 hard gates、裁剪阶段、定义升级触发条件和 checkpoint need | Phase 1.2 起写入 state/events；Phase 1.7 起由 command gate 执行 | 直接写代码、直接修改 spec/plan/tasks、替代 validator |
-| CLI | `packages/cli` | 命令分发、参数处理、结构化输出、退出码、调用 core | 读写 `.sdd` 文件型 runtime；读取 platform assets | SDD 领域规则本身、Claude Code 权限、agent prompt 编排 |
-| Core | `packages/core` | lifecycle decision contract、project config、state/events、task parser、artifact validator、doctor、sync-back proposal、validation contract | 写入 runtime state/events/artifacts；读取 spec/task/project config/platform assets | 用户交互、外部发布、自动审批、高风险权限接管 |
+| Lifecycle Decision | Core contract + command gate | 判断最短安全路径、执行 hard gates、裁剪阶段、定义升级触发条件和 checkpoint need | Phase 1/2 写入 state/events；Phase 7+ 写入 `.sdd/runtime.sqlite` projection | 直接写代码、直接修改 spec/plan/tasks、替代 validator |
+| CLI | `packages/cli` | 命令分发、参数处理、结构化输出、退出码、调用 core | 读写 `.sdd` runtime、`specs/<branch>`、`.sdd/runs/<branch>/<stage>`；读取 platform assets | SDD 领域规则本身、Claude Code 权限、agent prompt 编排 |
+| Core | `packages/core` | lifecycle decision contract、project config、runtime projections、task parser、artifact validator、doctor、truthAlignment / reconciliation projection、validation contract | 写入 `.sdd/runtime.sqlite`；读取 spec/task/project config/platform assets/stage evidence | 用户交互、外部发布、自动审批、高风险权限接管、Markdown evidence 创作 |
 | Platform Assets | versioned asset pack | schemas、templates、adapters、commands、agents、workflows 的版本化 contract | Phase 1.3 固化 schema/template/adapter；Phase 1.4 固化 command/agent/workflow | 运行时状态、实际 agent 调度、项目私有配置 |
-| Project Workspace | target repo `.sdd` + `specs` | 业务项目的语义事实源和执行事实源 | 存储 `.sdd/project.yml`、`specs/<branch>`、`.sdd/runs`、artifacts | 平台实现代码、全局资产包 |
+| Project Workspace | target repo `.sdd` + `specs` | 业务项目的语义事实源、stage evidence 和 runtime truth | 存储 `.sdd/project.yml`、`.sdd/runtime.sqlite`、`specs/<branch>`、`.sdd/runs/<branch>/<stage>` | 平台实现代码、全局资产包 |
 | Future Entry Projection Layer | Phase 2 extension | global CLI install、project init/update、AI tool adapter、generated skills/commands、instruction API、generated asset drift check | 读取 platform assets、project config、runtime status；写入 generated AI tool entries | Phase 1 核心闭环、替代 CLI/core workflow brain、覆盖用户语义文档 |
 | Future Platform Extension Layer | Phase 3 extension | tool registry、plugin loader、capability mapping、runtime adapter、worktree/concurrency、run DB/dashboard | 读取 agent/tool capability；扩展 project.yml、schemas、runtime execution model | Phase 1 核心闭环、Phase 2 入口投影、替代 Claude Code 权限 |
 | Future Distribution Layer | Phase 4 extension | npm package distribution、package metadata、publish dry-run、public install smoke | 消费 CLI build、package assets、docs install path、release evidence | 自动 publish、token/secret 管理、CI release automation |
 | SDD Harness Engineering Layer | Phase 5 extension | 基于 Claude Code 等 AI 工具的 context resolver、lifecycle risk gate、workflow gate、agent registry、task graph/evidence、query/status、managed entries、eval、harness learning、Project Context Pack | 消费 Phase 1/2/3/4 的 contracts、assets、runtime evidence、真实 trial 反馈、外部源码机制调研 | OS、scheduler、generic plugin runtime、OpenCode clone、graph database、embedding store、完整 AST/LSP 图谱 |
-| Agent / Skill / Team Runtime Harness Layer | Phase 6 extension | agent profile、category/router、model_policy abstraction、host adapter、skill capability catalog、external material quarantine、tool permission、team-mode policy、delegation wave、execution record、evidence ingestion、reuse-first policy | 消费 Phase 5 harness contracts、task metadata、risk/autonomy/required artifacts、Claude Code/OpenCode/native skill/MCP/tool/team capabilities | 重造 OpenCode/Claude Code/plugin runtime、MCP hub、generic scheduler、team runtime、Phase 9 code graph |
+| Agent / Skill / Team Runtime Harness Layer | Phase 6 extension | agent profile、category/router、model_policy abstraction、host adapter、skill capability catalog、external material quarantine、tool permission、team-mode policy、delegation wave、execution record、evidence ingestion、reuse-first policy | 消费 Phase 5 harness contracts、task metadata、risk/autonomy/evidence expectations、Claude Code/OpenCode/native skill/MCP/tool/team capabilities | 重造 OpenCode/Claude Code/plugin runtime、MCP hub、generic scheduler、team runtime、Phase 10 code graph |
 | Core Runtime Modularization Layer | Phase 7 extension | package-local build、explicit core subpath exports、domain façade、CLI import boundary、doctor/router/registry responsibility split、CLI-owned terminal renderers、Phase 8 runtime convergence handoff | 消费 Phase 1~6 的 core/CLI/runtime contracts 和当前 monolith 真实边界 | 改变 CLI/runtime 行为、恢复 root barrel、暴露内部深路径、实现代码图谱 |
 | Coding Runtime Convergence Layer | Phase 8 extension | verifies-centered lifecycle、risk workflow gates、unified `/sdd:test` evidence judgment、task-scoped sync-back readiness、ship diagnostics/readiness separation、subagent non-authoritative boundary、context offload semantics | 消费 Phase 5 harness metadata、Phase 6 agent/skill/team runtime metadata、Phase 7 storage/resolver/verification/test/sync-back/ship evidence | 实现代码图谱、让图谱信号成为 hard gate、让 subagent 拥有 lifecycle authority |
-| Future Graph Layer | Phase 9 extension | code graph signals、SDD graph、run graph、agent execution graph、team execution graph、impact analysis、impacted tests、confidence/reasons | 消费 task metadata、events、artifacts、validation、decision records、harness contract metadata、Phase 6 runtime metadata、Phase 7 core boundary evidence、Phase 8 stabilized risk/context/evidence consumers | Phase 1~8 前置条件、运行时事实源写入、lifecycle authority |
+| Future Graph Layer | Phase 10 extension | code graph signals、SDD graph、run graph、agent execution graph、team execution graph、impact analysis、impacted tests、confidence/reasons | 消费 task metadata、events、stage evidence、validation、decision records、harness contract metadata、Phase 6 runtime metadata、Phase 7 core boundary evidence、Phase 8 stabilized risk/context/evidence consumers、Phase 9 stage collaboration projections | Phase 1~9 前置条件、运行时事实源写入、lifecycle authority |
 
 ## 5. 目录与包设计
 
@@ -252,7 +252,7 @@ packages/
       artifacts.ts
       governance.ts
       verification.ts
-      sync-back.ts
+      stage-collaboration.ts
       lifecycle.ts
       execution.ts
       planning.ts
@@ -337,11 +337,12 @@ schemas/
 
   .sdd/
     project.yml
-    runs/<run_id>/
-      state.json
-      events.jsonl
-      artifacts/
-      sync-back-proposal.md
+    runtime.sqlite
+    runs/
+      <branch>/
+        spec/
+        do/
+        test/
 ```
 
 原则：平台代码不复制进业务仓库；业务仓库只保存配置、语义事实源和执行事实源。
@@ -354,20 +355,22 @@ schemas/
 |---|---|
 | spec.md | 轻量需求契约：objective/customer value、actors/scenarios、scope、requirements、AC IDs、assumptions/dependencies、risks/hard gates、lifecycle reference |
 | plan.md | 交付级技术方案：requirements trace、当前/目标设计、组件/交互/状态/数据/API/并发、风险控制、验证矩阵、任务拆解依据 |
-| tasks.md | 执行证据契约：delivery map、wave plan、acceptance_refs、plan_refs、task boundary、agent/artifact/verification/autonomy、Definition of Done |
+| tasks.md | 执行证据契约：delivery map、wave plan、acceptance_refs、plan_refs、task boundary、agent/evidence expectation/verification/autonomy、Definition of Done |
 
-Markdown 面向人类审阅和长期沉淀。runtime 不直接污染它，必须通过 sync-back proposal 建议写回。
+Markdown 面向人类审阅和长期沉淀。runtime 不直接污染它；canonical docs 由授权 agent/tooling 更新，runtime 只确认 refs/hashes/contract 是否有效。
 
-### 6.2 Runtime 执行事实源
+### 6.2 Runtime 与 evidence 执行事实源
 
-| 文件 | 责任 |
-|---|---|
-| state.json | 当前 run 快照 |
-| events.jsonl | 追加式事件历史 |
-| artifacts/ | agent 输出、review、validation、gap、diff summary |
-| sync-back-proposal.md | 对 Markdown 语义事实源的写回建议 |
+| Surface | 责任 | Gate 权威 |
+|---|---|---|
+| `.sdd/runtime.sqlite` | workflow truth、gate truth、events/projections、handoff、accepted refs/hashes、stage state、selection pointers | authoritative |
+| `.sdd/runs/<branch>/<stage>/*.md` | agent-team/stage-manager authored stage evidence，带 frontmatter contracts | 只有被 runtime selection pointer 接受后才可满足 primary gate |
+| runtime projection / read model | test runs/steps、capability health、status/doctor projection、按需 test-index read model | projection only；不默认生成 standalone artifact |
+| diagnostic payload | FAIL/BLOCKED/TIMEOUT command output、repair details、debug payload | diagnostic only；仅在诊断/返工有用时保留 |
+| derived evidence | acceptance coverage summary、command-output summary、context package、cache/profile/index | 不能替代 primary evidence |
+| legacy run facade | root `runs/...`、legacy `artifacts/*`、旧 `evidence/artifacts` refs 的 replay/diagnostic compatibility | legacy diagnostic only |
 
-Runtime 面向恢复、审计和自动化。后续 Phase 3 也会消费这些文件构建运行历史图谱。
+Runtime 面向恢复、审计和自动化。Phase 9 起 gate truth 以 `.sdd/runtime.sqlite` projection 和 accepted evidence selection pointer 为准，Markdown evidence 由 agent/team 创作，runtime 不生成或修改。
 
 ## 7. Lifecycle Decision Model 设计边界
 
@@ -417,16 +420,16 @@ Phase 1.0 已完成独立调研、Baseline 对比和最终模型定稿。Phase 1
 
 | Contract | 存储位置 | Owner | 写入方 | 读取方 | Phase | 下游消费者 |
 |---|---|---|---|---|---|---|
-| lifecycle decision | state/events/artifact | core lifecycle contract | command gate / core | CLI / doctor / resume / graph | 1.0 research, 1.1 define, 1.2 record, 1.7 gate | Phase 1.2、1.7、1.9、1.10、Phase 2 instruction API、Phase 6 runtime、Phase 8 runtime convergence、Phase 9 graph |
+| lifecycle decision | `.sdd/runtime.sqlite` projection + optional decision artifact | core lifecycle contract | command gate / core | CLI / doctor / resume / graph | 1.0 research, 1.1 define, 1.2 record, 1.7 gate | Phase 1.2、1.7、1.9、1.10、Phase 2 instruction API、Phase 6 runtime、Phase 8 runtime convergence、Phase 10 graph |
 | project config | `.sdd/project.yml` | project adapter contract | init / 用户 | CLI / core / doctor / validator / command | 1.2 | Phase 1.2+、Phase 2 init/detector/entry projection、Phase 3 tool/plugin |
-| runtime state | `.sdd/runtime.sqlite` | runtime core | runtime | CLI / doctor / resume / graph | 1.2, Phase 7+ | Phase 1.6、1.8、1.9、Phase 2 instruction API/doctor、Phase 6 runtime、Phase 8 runtime convergence、Phase 9 graph |
-| event ledger | `.sdd/runtime.sqlite` events + projections | runtime core | runtime | doctor / resume / audit / graph | 1.2, Phase 7+ | Phase 1.6、1.9、1.10、Phase 2 doctor、Phase 6 runtime、Phase 8 runtime convergence、Phase 9 graph |
-| artifact path | `.sdd/runs/<branchSlug>/evidence/artifacts/*` physical files, `artifacts/*` run-relative refs | runtime artifact contract | runtime / agents | validator / sync-back / graph | 1.2, Phase 8+ | Phase 1.6、1.8、1.9、Phase 2 instruction API、Phase 6 evidence ingestion、Phase 8 unified evidence、Phase 9 graph |
-| sdd-task | `tasks.md` fenced block | task model contract | tasks command / 用户 | task parser / do / validator / graph | 1.3/1.5 | Phase 1.5、1.7、1.8、Phase 3 concurrency、Phase 6 router、Phase 8 risk workflow、Phase 9 graph |
-| sdd-result | artifact fenced block | artifact result contract | agents | artifact validator / doctor / graph | 1.3/1.6 | Phase 1.6、1.8、1.9、Phase 2 doctor、Phase 6 evidence ingestion、Phase 8 unified evidence、Phase 9 graph |
+| runtime state | `.sdd/runtime.sqlite` | runtime core | runtime | CLI / doctor / resume / graph | 1.2, Phase 7+ | Phase 1.6、1.8、1.9、Phase 2 instruction API/doctor、Phase 6 runtime、Phase 8 runtime convergence、Phase 9 stage collaboration、Phase 10 graph |
+| event ledger | `.sdd/runtime.sqlite` events + projections | runtime core | runtime | doctor / resume / audit / graph | 1.2, Phase 7+ | Phase 1.6、1.9、1.10、Phase 2 doctor、Phase 6 runtime、Phase 8 runtime convergence、Phase 9 stage collaboration、Phase 10 graph |
+| legacy artifact facade | legacy `artifacts/*` run-relative refs | legacy runtime artifact contract | runtime / agents | validator / graph diagnostics | Phase 1–8 legacy ingestion | diagnostic-only compatibility; Phase 9+ gates must not accept it as primary evidence |
+| stage evidence artifact | `.sdd/runs/<branch>/<stage>/*.md` with frontmatter contracts | stage-manager / agent-team evidence contract | stage-manager / agent-team | runtime / doctor / graph / Orchestrator | Phase 9+ | may satisfy gates only after accepted selection pointer chooses it |
+| sdd-result | artifact fenced block | legacy artifact result contract | agents | artifact validator / doctor / graph | Phase 1–8 legacy | legacy diagnostic contract; not Phase 9 gate truth |
 | delegation | `.sdd/runtime.sqlite` state/events/projections | delegation contract | runtime / command | doctor / liveness / resume | 1.3/1.6, Phase 7+ | Phase 1.6、1.8、1.9、Phase 3 background write |
-| gap | artifact + events | gap contract | any agent / runtime | orchestrator / sync-back / graph | 1.6+ | Phase 1.8、1.9、1.10、Phase 2 doctor、Phase 6 router/evidence、Phase 8 workflow readiness、Phase 9 graph |
-| sync-back | proposal markdown | sync-back contract | runtime | user / command | 1.3/1.8 | Phase 1.8、1.10 |
+| gap | stage evidence + runtime events/projections | gap contract | agent-team / runtime | Orchestrator / truthAlignment / graph | 1.6+, Phase 9+ | Phase 1.8、1.9、1.10、Phase 2 doctor、Phase 6 router/evidence、Phase 8 workflow readiness、Phase 9 stage collaboration、Phase 10 graph |
+| truthAlignment / truthReconciliation | `.sdd/runtime.sqlite` projection refs/hashes | runtime truth contract | runtime + agent/stage-manager evidence | Orchestrator / ship gate | Phase 9.12+ | Phase 9.12、9.13、9.14 |
 
 ### 8.2 Ownership 边界
 
@@ -495,33 +498,38 @@ research: research -> options -> decision -> architecture artifact -> implementa
 
 ### 10.2 Agent 输出规则
 
-Agent 不应只在聊天中输出结论，必须沉淀 artifact，并包含 `sdd-result` block：
+Phase 9+ agent/team 不应只在聊天中输出结论，必须沉淀 stage evidence Markdown，并带 frontmatter contract：
 
 ```markdown
-```sdd-result
-agent: reviewer
-task: T3
-status: PASS
-version: 0.1.0
-artifacts:
-  - artifacts/review-T3.md
-```
+---
+contract: sdd-stage-evidence-artifact-v1
+branch: master
+stage: do
+kind: code_review
+producer: code-reviewer
+targetRefs:
+  - ref: packages/example.ts
+    hash: <sha256>
+verdict: approved
+blockingCount: 0
+---
+
+# Code Review Evidence
 ```
 
-Artifact validator 至少检查：
+Runtime validator 至少检查：
 
-- 文件存在。
-- 文件非空。
-- status 合法。
-- task 匹配。
-- agent/version 存在。
-- artifacts 路径存在或可解释。
+- ref 在允许 surface 内。
+- frontmatter contract / branch / stage / kind / producer 合法。
+- target refs / hashes 新鲜且可计算。
+- verdict / blocking counts / recommendation 与 closure predicate 可匹配。
+- runtime 只登记 projection，不保存完整正文、不生成 Markdown。
 
 ## 11. Event 与 Liveness 设计
 
 ### 11.1 Event 原则
 
-`events.jsonl` 是 append-only，不覆盖历史。事件只记录摘要和路径，大内容进入 artifacts。
+`.sdd/runtime.sqlite` 中的 event/projection ledger 是 runtime append-only 执行记录，不覆盖历史；事件只记录摘要、refs 与 hashes，大内容留在 `.sdd/runs/<branch>/<stage>/*.md` stage evidence。
 
 核心事件：
 
@@ -546,8 +554,8 @@ gap_resolution_proposed
 gap_resolved
 gap_deferred
 gap_escalated
-sync_back_proposed
-sync_back_applied
+truth_alignment_projected
+truth_reconciliation_recorded
 delegation_started
 delegation_completed
 delegation_timeout
@@ -641,7 +649,7 @@ editing:
 runtime:
   background_write: false
   worktree_isolation: false
-  sync_back_mode: proposal
+  truth_alignment_mode: projection
 
 # 说明：`worktree_isolation: false` 表示平台不默认为每个任务自动创建 worktree；Phase 6.5 已通过 partition-aware run state、latest eligible run resolver、document snapshot stale gate 和 affected-files conflict gate 提供多分支 run 隔离。
 lifecycle:
@@ -664,7 +672,7 @@ Phase 2 会优先产品化入口投影 adapter；如果后续需要复杂项目 
 - 读写 state/events。
 - 校验 artifact。
 - 检查 doctor。
-- 仅在显式诊断/恢复/replay/兼容场景生成 sync-back proposal。
+- 记录 truthAlignment / reconciliation refs、hashes 和 gate projections。
 - 返回结构化退出状态。
 
 ### 15.2 Claude Code Command 负责
@@ -693,7 +701,7 @@ Phase 2 能力不能推翻 Phase 1 contract，只能把 Phase 1 已有 CLI/core/
 | Phase 2 能力 | Phase 1 预留点 | 前置条件 | 禁止提前扩张 |
 |---|---|---|---|
 | global CLI install | `packages/cli` + package metadata | build/test 稳定；CLI 可从任意 cwd 解析 target repo | 不把业务仓库复制成平台仓库 |
-| project init | `.sdd/project.yml` + `.sdd/runs` | project config contract 稳定；项目检测可解释 | 不按文件顺序硬编码语言判断 |
+| project init | `.sdd/project.yml` + `.sdd/runtime.sqlite` | project config contract 稳定；项目检测可解释；stage evidence 明确归入 `.sdd/runs/<branch>/<stage>` | 不按文件顺序硬编码语言判断 |
 | AI tool adapter registry | platform assets + commands/agents/workflows | 入口路径、frontmatter、generatedBy/version 元数据稳定 | 不绑定单一工具实现；Claude Code 优先但不污染 core |
 | generated skills/commands | Phase 1 command/agent/workflow assets | command/skill 保持薄入口；CLI 提供状态与 instructions | 不把 workflow brain 塞进 SKILL.md |
 | `sdd update` | asset version + generated metadata | 可区分平台生成内容和用户内容 | 不覆盖 spec/plan/tasks 等语义事实源 |
@@ -713,8 +721,8 @@ Phase 3 承接原平台化扩展能力：工具、插件、并发、隔离、长
 | per-task worktree | task affected_files + runtime isolation field | affected_files、overlap gate、post-merge validation 稳定 | Phase 1/2 不自动创建/清理/merge worktree |
 | dependency wave | tasks.md wave/depends_on | task parser 和 dependency metadata 稳定 | Phase 1/2 不并发执行 task |
 | files overlap gate | affected_files + run state | parser、task boundary、diff summary 稳定 | Phase 1/2 不以 overlap gate 自动调度写任务 |
-| merge/reconcile | post-merge verifier + sync-back proposal | validator、sync-back、gap model 稳定 | Phase 1/2 不自动 merge/reconcile |
-| dashboard/run DB | events.jsonl + artifacts | event schema、artifact index、run status 稳定 | Phase 1/2 不引入 DB/dashboard |
+| merge/reconcile | post-validation truthAlignment + owner-stage reconciliation | validator、truthAlignment、gap model 稳定 | Phase 1/2 不自动 merge/reconcile |
+| dashboard/run DB | `.sdd/runtime.sqlite` projections + `.sdd/runs/<branch>/<stage>/*.md` evidence | event schema、artifact index、run/stage status 稳定 | Phase 1/2 不引入 DB/dashboard |
 
 ## 18. Phase 5 SDD Harness Engineering 接入点
 
@@ -775,11 +783,11 @@ GapClosure
 
 Phase 5 不引入 graph database、embedding store、完整 AST/LSP 索引，不把项目重写为 OpenCode plugin，也不建设 OS、scheduler、generic plugin runtime 或后台自主编码平台。它只把成熟机制变成本项目自己的 SDD harness contracts、CLI/core 改造点、generated entry 投影规则、validation/eval 标准和 graph-ready metadata。
 
-## 19. Phase 8 Coding Runtime Convergence 与 Phase 9 图谱接入点
+## 19. Phase 8 Coding Runtime Convergence 与 Phase 10 图谱接入点
 
-Phase 8 不再承接代码知识图谱实现。它的当前职责是把 Phase 7 已有的 runtime、verification、test、sync-back、ship、team/subagent 和 context/token 能力收敛为统一 coding runtime：风险决定生命周期深度，`/sdd:test` 同时执行命令和判断验收证据，sync-back/ship 只使用正确作用域的 readiness，subagent 只做非授权侧向工作，context offload 成为主上下文压力的可执行处理模型。
+Phase 8 不再承接代码知识图谱实现。它的当前职责是把 Phase 7 已有的 runtime、verification、test、ship、team/subagent 和 context/token 能力收敛为统一 coding runtime：风险决定生命周期深度，`/sdd:test` 同时执行命令和判断验收证据，truthAlignment/ship 只使用正确作用域的 readiness，subagent 只做非授权侧向工作，context offload 成为主上下文压力的可执行处理模型。
 
-Phase 9 承接代码图谱信号。图谱可以消费 Phase 1~8 保留下来的结构化 metadata，但它只能作为 risk、context、test-impact、status 和 doctor 的可选信号源；缺失、过期或低置信图谱信号不能成为 Phase 8 command、status、doctor、ship、sync-back 或 `/sdd:test` 的 hard gate。
+Phase 10 承接代码图谱信号。图谱可以消费 Phase 1~9 保留下来的结构化 metadata，但它只能作为 risk、context、test-impact、status 和 doctor 的可选信号源；缺失、过期或低置信图谱信号不能成为 command、status、doctor、ship、truthAlignment 或 `/sdd:test` 的 hard gate。
 
 ### 19.1 Phase 8 稳定的图谱消费者边界
 
@@ -787,7 +795,7 @@ Phase 9 承接代码图谱信号。图谱可以消费 Phase 1~8 保留下来的�
 LifecycleRiskDecision  可消费未来 changed refs / dependency fanout / confidence，但不能依赖图谱才能决策
 ContextOffloadDecision 可消费未来 impacted modules / fanout，但缺失图谱时必须有现有 context/runtime fallback
 UnifiedTestEvidence    可消费未来 impacted tests 建议，但验收 PASS 仍来自 validator evidence 和 policy-backed coverage
-StatusDoctorReadiness  可展示未来 graph freshness/confidence，但不能用图谱替代 run/evidence/sync-back facts
+StatusDoctorReadiness  可展示未来 graph freshness/confidence，但不能用图谱替代 run/evidence/truthAlignment facts
 SubagentRuntime        可接收 scoped context 建议，但 graph 不能选择 agent、dispatch subagent 或完成 lifecycle gate
 ```
 
@@ -805,8 +813,8 @@ Phase 9 的首批边应聚焦 coding runtime 可消费的信号：Task affects F
 | TaskGraphNode / TaskRunEvidence | `sdd-task`、run state、events、artifacts | 构建 task dependency、affected files、run/evidence provenance 和 execution history |
 | VerificationAvailability / UnifiedTestEvidence | verify contract、test runtime、validator artifacts、acceptance coverage | 建立 acceptance、validation command、evidence、policy decision 的映射 |
 | AgentProfileContract / AgentExecutionRecord | Phase 6 agent/skill/team runtime | 连接 agent capability、host adapter、execution provenance 和 evidence ingestion |
-| Runtime storage/resolver evidence | Phase 7 storage v2、workflow state resolver、sync-back/ship/status/doctor | 连接 branch/task/run readiness、stale detection 和 recovery guidance |
-| Coding runtime decisions | Phase 8 risk workflow、subagent boundary、context offload、ship/sync-back semantics | 为 Phase 9 定义实际消费者，避免 graph-first 反向驱动 lifecycle authority |
+| Runtime storage/resolver evidence | Phase 7 storage v2、workflow state resolver、truthAlignment/ship/status/doctor | 连接 branch/task/run readiness、stale detection 和 recovery guidance |
+| Coding runtime decisions | Phase 8 risk workflow、subagent boundary、context offload、ship/truthAlignment semantics | 为 Phase 9 定义实际消费者，避免 graph-first 反向驱动 lifecycle authority |
 
 规则：Phase 1~8 的新增 metadata 必须优先进入结构化 block、event field、execution record、module boundary 或 artifact index；自然语言解释只能作为补充。Project Context Pack、eval summary 和 learning note 只能作为上下文/回归证据，不能覆盖 specs 或 `.sdd/runs` 的结构化事实。
 
@@ -871,17 +879,17 @@ Runtime 骨架只是地基；架构基线定义承重结构。没有 Phase 1.0 �
 
 原因：可测试、可复用、可演进，避免 prompt 承载状态机。
 
-### ADR-002：Markdown 与 runtime 双事实源
+### ADR-002：Markdown、stage evidence 与 runtime SQLite 分层
 
-决定：`spec.md / plan.md / tasks.md` 作为语义事实源；`.sdd/runs` 作为执行事实源。
+决定：`specs/<branch>/*.md` 是语义事实源；`.sdd/runs/<branch>/<stage>/*.md` 是 agent-team/stage-manager authored stage evidence surface；`.sdd/runtime.sqlite` 是 workflow truth / gate truth / projection ledger。
 
-原因：人类需要可读规格，runtime 需要可恢复和可审计状态。
+原因：人类需要可读规格和厚证据，runtime 需要可恢复、可审计、可校验的薄投影；runtime 不生成、不修改 Markdown。
 
-### ADR-003：Phase 1 文件型 runtime，不引入数据库
+### ADR-003：runtime truth 收敛到 SQLite
 
-决定：Phase 1 使用 `state.json + events.jsonl + artifacts`。
+决定：Phase 7+ runtime truth 使用 `.sdd/runtime.sqlite` 存储 events、projections、handoff、accepted refs/hashes 与 stage state；Phase 1 文件型 `state.json + events.jsonl + artifacts` 只作为历史实现背景。
 
-原因：足够支撑个人平台闭环，避免过早引入 run database/dashboard。
+原因：Phase 9 的 stage collaboration 需要统一 gate truth 和 projection 查询，不能继续把 `.sdd/runs` artifact facade 当作主事实源。
 
 ### ADR-004：Phase 1 不后台写代码
 
@@ -889,15 +897,15 @@ Runtime 骨架只是地基；架构基线定义承重结构。没有 Phase 1.0 �
 
 原因：未实现 worktree isolation、overlap gate、merge/reconcile 前，后台写代码风险过高。
 
-### ADR-005：所有 agent 输出必须 artifact-first
+### ADR-005：agent/stage-manager 输出必须 evidence-first
 
-决定：agent 结论必须沉淀 artifact，并带 `sdd-result` block。
+决定：Phase 9+ agent-team / stage-manager 结论必须沉淀为带 frontmatter contract 的 `.sdd/runs/<branch>/<stage>/*.md` stage evidence；legacy `sdd-result` block 只属于 Phase 1–8 artifact facade。
 
-原因：主上下文不能承载所有证据；artifact 是 review、validation、sync-back、graph 的共同输入。
+原因：主上下文不能承载所有证据；stage evidence 是 review、validation、runtime registration、handoff、doctor 和 graph 的共同输入。
 
-### ADR-006：Graph-ready metadata 从 Phase 1 开始预留，Phase 9 承接代码图谱
+### ADR-006：Graph-ready metadata 从早期阶段开始预留，Phase 10 承接代码图谱
 
-决定：task metadata、events、artifact result、validation mapping 需要结构化；Phase 8 先稳定 coding runtime 消费模型，Phase 9 再实现代码图谱信号。
+决定：task metadata、events、stage evidence projections、validation mapping 需要结构化；Phase 8 先稳定 coding runtime 消费模型，Phase 9 收敛 stage collaboration runtime，Phase 10 再实现代码图谱信号。
 
 原因：代码知识图谱不应未来重新从自由文本里艰难反推，也不应在 risk/context/evidence/workflow 消费边界稳定前反向成为 lifecycle authority。
 

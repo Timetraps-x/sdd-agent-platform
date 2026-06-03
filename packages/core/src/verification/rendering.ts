@@ -5,7 +5,6 @@ export type GoalVerifyStatus = 'PASS' | 'PASS_WITH_GAPS' | 'FAIL' | 'BLOCKED';
 export type HarnessVerifyStatus = 'PASS' | 'GAPS' | 'BLOCKED' | 'HUMAN_NEEDED';
 export type SingleTaskLoopStatus = 'completed' | 'blocked' | 'failed';
 
-type LoopAgent = 'implementer' | 'reviewer' | 'debugger' | 'validator';
 
 interface AcceptanceCoverageItemLike {
   acceptance: string;
@@ -22,7 +21,6 @@ export interface GoalVerifyResultLike {
   reviewArtifact: string | null;
   validationArtifact: string | null;
   coverageArtifactPath: string;
-  syncBackProposalPath: string;
   acceptanceCoverage: AcceptanceCoverageItemLike[];
   commands: string[];
   plannedCommands?: string[];
@@ -50,14 +48,12 @@ export interface SingleTaskLoopResultLike {
       costClass: string;
     };
   };
-  syncBackProposalPath: string | null;
   message: string;
 }
 
 export function renderGoalVerifyResult(result: GoalVerifyResultLike): string {
   const lines = ['SDD verify task result', 'changed'];
   lines.push(`- acceptance coverage written to ${result.coverageArtifactPath}`);
-  lines.push(`- compatibility diagnostic proposal=${result.syncBackProposalPath || 'none'}`);
   lines.push('decision');
   lines.push(`- status=${result.status}`);
   lines.push(`- standard_status=${result.standardStatus}`);
@@ -65,7 +61,7 @@ export function renderGoalVerifyResult(result: GoalVerifyResultLike): string {
   lines.push('evidence');
   lines.push(`- run=${result.runId}`);
   lines.push(`- task=${result.taskId}`);
-  lines.push('- artifact_path_scope=CLI flags use run-relative artifacts/<file>; physical files live under branch evidence .sdd/runs/<branchSlug>/evidence/artifacts/<file>');
+  lines.push('- artifact_path_scope=goal-verify consumes accepted runtime evidence refs; runtime writes runtime.sqlite only');
   lines.push(`- review_artifact=${result.reviewArtifact ?? 'none'}`);
   lines.push(`- validation_artifact=${result.validationArtifact ?? 'none'}`);
   lines.push(`- planned_commands=${(result.plannedCommands ?? result.commands).join(', ') || 'none'}`);
@@ -85,10 +81,10 @@ export function renderGoalVerifyResult(result: GoalVerifyResultLike): string {
   }
   lines.push('next');
   if (result.status === 'PASS') {
-    lines.push(`- sdd test task ${result.taskId} --run ${result.runId}`);
-    lines.push('- then follow the test gate result toward ship readiness; use sync-back only for explicit diagnostic/recovery/replay.');
+    lines.push(`- sdd test task-${result.taskId} --run ${result.runId}`);
+    lines.push('- then follow truth-alignment and ship gate readiness.');
   } else {
-    lines.push(`- update review/validator artifacts and rerun sdd test task ${result.taskId} --run ${result.runId}`);
+    lines.push(`- update review/validator artifacts and rerun sdd test task-${result.taskId} --run ${result.runId}`);
   }
   return lines.join('\n');
 }
@@ -105,10 +101,9 @@ export function renderSingleTaskLoopResult(result: SingleTaskLoopResultLike): st
   lines.push(`- router category=${result.routeDecision.category} recommended_profile=${result.routeDecision.recommendedProfile ?? 'none'} autonomy=${result.routeDecision.autonomyCeiling}`);
   lines.push(`- team_mode=${result.routeDecision.teamMode.decision} mode=${result.routeDecision.teamMode.mode} activation=${result.routeDecision.teamMode.activation} cost=${result.routeDecision.teamMode.costClass}`);
   lines.push('evidence');
-  lines.push('- artifact_path_scope=CLI flags use run-relative artifacts/<file>; physical files live under branch evidence .sdd/runs/<branchSlug>/evidence/artifacts/<file>');
+  lines.push('- artifact_path_scope=agent-authored .sdd/runs/<branch>/do/*.md evidence; runtime reads frontmatter/hashes and writes runtime.sqlite only');
   lines.push(`- required_artifacts=${result.requiredArtifacts.join(',') || 'none'}`);
   lines.push(`- accepted_artifacts=${result.acceptedArtifacts.join(',') || 'none'}`);
-  lines.push(`- sync_back_proposal=${result.syncBackProposalPath || 'none'}`);
   lines.push('- agent_execution_records=runtime.sqlite:agent_executions');
   lines.push('- team_session_records=runtime.sqlite:team_sessions');
   lines.push('gaps');
@@ -121,24 +116,17 @@ export function renderSingleTaskLoopResult(result: SingleTaskLoopResultLike): st
   if (result.status === 'completed') {
     if (result.task && !requiresImmediateValidation(result.task) && result.task.validationBatch) {
       lines.push(`- sdd status --branch <branch> to select the next safe do task or validation boundary`);
-      lines.push(`- after all tasks in validation_batch ${result.task.validationBatch} are implemented, run sdd test batch ${result.task.validationBatch}`);
+      lines.push(`- after all tasks in validation_batch ${result.task.validationBatch} are implemented, run sdd test ${result.task.validationBatch}`);
     } else {
-      lines.push(`- sdd test task ${result.taskId} --run ${result.runId}`);
+      lines.push(`- sdd test task-${result.taskId} --run ${result.runId}`);
     }
   } else {
     const missingArtifacts = result.requiredArtifacts.filter((artifact) => !result.acceptedArtifacts.includes(artifact));
     if (missingArtifacts.length > 0) {
-      lines.push(`- create or validate missing run-relative artifacts: ${missingArtifacts.join(', ')}`);
-      lines.push('- physical artifact files belong under branch evidence .sdd/runs/<branchSlug>/evidence/artifacts/');
+      lines.push(`- write missing do-stage evidence: ${missingArtifacts.join(', ')}`);
+      lines.push('- runtime must not author Markdown artifacts for this entrypoint');
     }
-    const artifactFlags = missingArtifacts
-      .map((artifact) => ({ artifact, agent: agentForLoopArtifact(artifact) }))
-      .filter((item): item is { artifact: string; agent: LoopAgent } => Boolean(item.agent));
-    for (const item of artifactFlags) {
-      lines.push(`- sdd artifact template ${item.artifact} --task ${result.taskId} --agent ${item.agent} --run ${result.runId} --write`);
-    }
-    const rerunFlags = artifactFlags.map((item) => `${artifactOptionName(item.agent)} ${item.artifact}`).join(' ');
-    lines.push(`- sdd do task ${result.taskId} --run ${result.runId}${rerunFlags ? ` ${rerunFlags}` : ''}`);
+    lines.push(`- sdd do task ${result.taskId} --run ${result.runId} --branch <branch>`);
   }
   return lines.join('\n');
 }
@@ -147,35 +135,3 @@ function requiresImmediateValidation(task: SddTask): boolean {
   return task.requiresVerifyBeforeNext || task.validationTiming === 'task_end';
 }
 
-function agentForLoopArtifact(artifactPath: string): LoopAgent | null {
-  const filename = artifactPath.replace(/\\/g, '/').split('/').pop() ?? '';
-  if (filename.startsWith('implement-')) {
-    return 'implementer';
-  }
-  if (filename.startsWith('review-')) {
-    return 'reviewer';
-  }
-  if (filename.startsWith('debug-')) {
-    return 'debugger';
-  }
-  if (filename.startsWith('validation-')) {
-    return 'validator';
-  }
-  return null;
-}
-
-function artifactOptionName(agent: string): string {
-  if (agent === 'implementer') {
-    return '--implement-artifact';
-  }
-  if (agent === 'reviewer') {
-    return '--review-artifact';
-  }
-  if (agent === 'debugger') {
-    return '--debug-artifact';
-  }
-  if (agent === 'validator') {
-    return '--validation-artifact';
-  }
-  return '--artifact';
-}

@@ -4,8 +4,6 @@ import type { StatuslineProjection } from '@sdd-agent-platform/core/status';
 import type { RunSummary } from '@sdd-agent-platform/core/run-state';
 import type { RunInspection } from '@sdd-agent-platform/core/run-state';
 import type { LocalRunIndex, LocalRunIndexInspection } from '@sdd-agent-platform/core/run-state';
-import type { SyncBackApplyResult } from '@sdd-agent-platform/core/sync-back';
-import type { SyncBackInspection } from '@sdd-agent-platform/core/sync-back';
 import type { ShipResult } from '@sdd-agent-platform/core/lifecycle';
 import { renderIssuesOrNone, renderWorkflowDocumentGaps } from './issues.js';
 
@@ -16,11 +14,17 @@ export function renderInitResult(result: InitProjectResult): string {
     aiCounts.set(entry.status, (aiCounts.get(entry.status) ?? 0) + 1);
   }
   const aiSummary = Array.from(aiCounts.entries()).map(([status, count]) => `${status}=${count}`).join(' ') || 'none';
+  const skillImportCounts = new Map<string, number>();
+  for (const entry of result.skillImports) {
+    skillImportCounts.set(entry.status, (skillImportCounts.get(entry.status) ?? 0) + 1);
+  }
+  const skillImportSummary = Array.from(skillImportCounts.entries()).map(([status, count]) => `${status}=${count}`).join(' ') || 'none';
   const scaffoldedDocuments = result.documents.documents.filter((document) => document.status !== 'skipped');
   const lines = ['SDD init', 'changed'];
   lines.push(`- config ${result.created ? 'created/updated' : 'unchanged'} at ${result.configPath}`);
   lines.push(`- semantic docs ${scaffoldedDocuments.map((document) => `${document.status}:${document.relativePath}`).join(', ') || 'none'}`);
   lines.push(`- ai entries ${aiSummary}`);
+  lines.push(`- skill imports ${skillImportSummary}`);
   lines.push('decision');
   if (scaffoldedDocuments.length > 0) {
     lines.push(`- legacy_scaffold_branch=${result.documents.branch}`);
@@ -36,14 +40,21 @@ export function renderInitResult(result: InitProjectResult): string {
   } else {
     lines.push(`- ${aiEntries.length} managed AI entry projection(s) checked/applied`);
   }
+  if (result.skillImports.length > 0) {
+    lines.push(`- ${result.skillImports.length} external skill import request(s) checked/applied`);
+  }
   lines.push('- doctor checks git repository health; run git init first in fresh temporary projects before relying on doctor/run-index checks');
   lines.push('gaps');
   const driftEntries = aiEntries.filter((entry) => entry.status === 'drifted' || entry.status === 'user-modified' || entry.status === 'foreign' || entry.status === 'conflict');
-  if (driftEntries.length === 0) {
+  const blockedSkillImports = result.skillImports.filter((entry) => entry.status === 'blocked');
+  if (driftEntries.length === 0 && blockedSkillImports.length === 0) {
     lines.push('- none');
   } else {
     for (const entry of driftEntries) {
       lines.push(`- [${entry.status}] ${entry.relativePath}: ${entry.action ?? entry.message}`);
+    }
+    for (const entry of blockedSkillImports) {
+      lines.push(`- [blocked] ${entry.capabilityId}: ${entry.issues.join('; ') || 'skill import blocked'}`);
     }
   }
   lines.push('next');
@@ -62,25 +73,26 @@ export function renderProjectStatus(status: ProjectStatus): string {
     status.documents.specHash
     || status.documents.planHash
     || status.documents.tasksHash
-    || status.documents.planBasedOnSpecHash
-    || status.documents.tasksBasedOnPlanHash
     || status.documents.verifyHash
-    || status.documents.verifyBasedOnTasksHash
   );
   lines.push('decision');
   lines.push(`- workflow_status=${status.workflowStatus}`);
-  lines.push(`- next_intent stage=${status.nextIntent.stage} intent=${status.nextIntent.intent} semantics=${status.nextIntent.commandSemantics} canonical="${status.nextIntent.canonicalCommand}" hosts=${status.nextIntent.hostProjections.map((projection) => `${projection.host}:${projection.status}${projection.entry ? `:${projection.entry}` : ''}`).join(',')}`);
+  lines.push(`- next_intent bundle=${status.nextIntent.bundle} target=${status.nextIntent.targetRuntimeStage} resume=${status.nextIntent.resumeMode} stage=${status.nextIntent.stage} intent=${status.nextIntent.intent} semantics=${status.nextIntent.commandSemantics} canonical="${status.nextIntent.canonicalCommand}" display="${status.nextIntent.displayCommand}" hosts=${status.nextIntent.hostProjections.map((projection) => `${projection.host}:${projection.status}${projection.entry ? `:${projection.entry}` : ''}`).join(',')}`);
   lines.push(`- context raw_branch=${status.context.rawBranch} partition=${status.context.partition} source=${status.context.branchSource} spec_dir=${status.context.specDir}`);
   lines.push(`- git current_branch=${status.context.currentGitBranch ?? 'none'} working_tree_matched=${status.context.workingTreeMatched ?? 'unknown'}`);
   lines.push(`- documents spec=${status.documents.specExists} plan=${status.documents.planExists} tasks=${status.documents.tasksExists} verify=${status.documents.verifyExists} stale=${staleDocuments.join(',') || 'none'}`);
   if (hasDocumentHashes) {
-    lines.push(`- document_hashes spec=${status.documents.specHash ?? 'none'} plan=${status.documents.planHash ?? 'none'} tasks=${status.documents.tasksHash ?? 'none'} verify=${status.documents.verifyHash ?? 'none'} plan_based_on_spec=${status.documents.planBasedOnSpecHash ?? 'none'} tasks_based_on_plan=${status.documents.tasksBasedOnPlanHash ?? 'none'} verify_based_on_tasks=${status.documents.verifyBasedOnTasksHash ?? 'none'}`);
+    lines.push(`- document_hashes spec=${status.documents.specHash ?? 'none'} plan=${status.documents.planHash ?? 'none'} tasks=${status.documents.tasksHash ?? 'none'} verify=${status.documents.verifyHash ?? 'none'}`);
   }
   lines.push(`- tasks total=${status.tasks.total} pending=${status.tasks.pending} in_progress=${status.tasks.inProgress} completed=${status.tasks.completed} blocked=${status.tasks.blocked} deferred=${status.tasks.deferred} unknown=${status.tasks.unknown} gaps=${status.tasks.gaps}`);
   lines.push(`- task_risk high=${status.taskRisk.highRiskTasks.join(',') || 'none'} medium=${status.taskRisk.mediumRiskTasks.join(',') || 'none'} source_boundary=${status.taskRisk.sourceBoundaryTasks.join(',') || 'none'} context=${status.taskRisk.contextRiskTasks.join(',') || 'none'} token=${status.taskRisk.tokenRiskTasks.join(',') || 'none'} performance=${status.taskRisk.performanceRiskTasks.join(',') || 'none'}`);
   lines.push(`- lifecycle_risk status=${status.lifecycleRisk.status} profile=${status.lifecycleRisk.profile ?? 'none'} approval=${status.lifecycleRisk.approvalPolicy ?? 'none'} input=${status.lifecycleRisk.inputHash ?? 'none'} expected=${status.lifecycleRisk.expectedInputHash}`);
   lines.push(`- capability_health status=${status.capabilityHealth.status} domains=${status.capabilityHealth.baselineDomains.length}/${status.capabilityHealth.requiredProfessionalDomains.length} active=${status.capabilityHealth.activeDomains.join(',') || 'none'} packs=${status.capabilityHealth.activePacks.join(',') || 'none'} sources_quarantined=${status.capabilityHealth.sources.quarantined} sources_denied=${status.capabilityHealth.sources.denied} evidence_candidate=${status.capabilityHealth.evidence.candidate} evidence_quarantined=${status.capabilityHealth.evidence.quarantined} evidence_blocked=${status.capabilityHealth.evidence.blocked}`);
   lines.push(`- workflow_handoff status=${status.workflowHandoff.status} active_stage=${status.workflowHandoff.activeStage?.stage ?? 'none'} latest_stage=${status.workflowHandoff.latestStageRun?.stage ?? 'none'} latest_handoff=${status.workflowHandoff.latestHandoff ? `${status.workflowHandoff.latestHandoff.fromStage}->${status.workflowHandoff.latestHandoff.toStage}:${status.workflowHandoff.latestHandoff.status}` : 'none'} stage_projections=${status.workflowHandoff.projectionCounts.stageRuns} handoff_projections=${status.workflowHandoff.projectionCounts.handoffs}`);
+  lines.push(`- full_stage_chain status=${status.fullStageChain.status} completed=${status.fullStageChain.projectionCounts.completedStages}/${status.fullStageChain.stages.length} contracts=${status.fullStageChain.projectionCounts.validatedCollaborationContracts}/${status.fullStageChain.stages.length} adjudications=${status.fullStageChain.projectionCounts.adjudications} handoffs=${status.fullStageChain.projectionCounts.handoffs} final=${status.fullStageChain.finalHealth ?? 'none'}`);
+  lines.push(`- runtime_projection_p0 status=${status.runtimeProjectionP0.status} inventory=${status.runtimeProjectionP0.inventory.length} ref_hash_registry=${status.runtimeProjectionP0.refHashRegistry.status} registry_staleness=${status.runtimeProjectionP0.refHashRegistry.envelopeStaleness} stale_refs=${status.runtimeProjectionP0.refHashRegistry.staleRefs.length}`);
+  lines.push(`- gate_evidence source=${status.workflowGateHealth.evidenceSelection.source} pointer=${status.workflowGateHealth.evidenceSelection.selectionPointerRef ?? 'none'} evidence_set=${status.workflowGateHealth.evidenceSelection.acceptedEvidenceSetRef ?? 'none'} selected=${status.workflowGateHealth.evidenceSelection.selectedRefs.length} ignored=${status.workflowGateHealth.evidenceSelection.ignoredRefs.length} ignored_rejected=${status.workflowGateHealth.evidenceSelection.ignoredCounts.rejected} ignored_superseded=${status.workflowGateHealth.evidenceSelection.ignoredCounts.superseded} ignored_quarantined=${status.workflowGateHealth.evidenceSelection.ignoredCounts.quarantined} ignored_stale=${status.workflowGateHealth.evidenceSelection.ignoredCounts.stale} reasons=${status.workflowGateHealth.evidenceSelection.selectionReasons.join('|') || 'none'}`);
+  lines.push(status.truthReconciliation ? `- truth_reconciliation change=${status.truthReconciliation.changeKind} impact=${status.truthReconciliation.semanticImpact} owner=${status.truthReconciliation.ownerStage}-manager frontier=${status.truthReconciliation.minimalFrontier.join('>') || 'none'} preserves=${status.truthReconciliation.preservesEvidenceRefs.length} supersedes=${status.truthReconciliation.supersedesEvidenceRefs.length} next="${status.truthReconciliation.nextIntent.canonicalCommand}" reasons=${status.truthReconciliation.reasons.join('|') || 'none'}` : '- truth_reconciliation none');
   lines.push(`- context_offload level=${status.contextRuntime.level} action=${status.contextRuntime.action} load_signals=${status.contextRuntime.loadSignals} offload_decisions=${status.contextRuntime.offloadDecisions} dispatch_refs=${status.contextRuntime.dispatchRefs}`);
   lines.push(`- subagent_dispatch status=${status.subagentDispatches.status} dispatches=${status.subagentDispatches.dispatches} blocking_open=${status.subagentDispatches.blockingOpen} failed=${status.subagentDispatches.failed} stale=${status.subagentDispatches.stale} completed=${status.subagentDispatches.completed} archived=${status.subagentDispatches.archived} superseded=${status.subagentDispatches.superseded}`);
   if (status.latestEligibleRunsByTask.length > 0) {
@@ -90,13 +102,11 @@ export function renderProjectStatus(status: ProjectStatus): string {
     }
   }
   if (status.latestRun) {
-    lines.push(`- latest_run ${status.latestRun.runId} status=${status.latestRun.status} phase=${status.latestRun.phase ?? 'n/a'} task=${status.latestRun.currentTask ?? 'n/a'} validation=${status.latestRun.validationStatus} sync_back=${status.latestRun.syncBackStatus}`);
+    lines.push(`- latest_run ${status.latestRun.runId} status=${status.latestRun.status} phase=${status.latestRun.phase ?? 'n/a'} task=${status.latestRun.currentTask ?? 'n/a'} validation=${status.latestRun.validationStatus} elapsed_ms=${status.latestRun.durationBreakdown.elapsedDurationMs} slow_reason=${status.latestRun.durationBreakdown.slowReason}`);
     if (status.latestRunEvidence) {
       lines.push(`- latest_run_evidence route_preflight=${status.latestRunEvidence.routePreflight} agent_executions=${status.latestRunEvidence.agentExecutions} team_sessions=${status.latestRunEvidence.teamSessions} worker_runtimes=${status.latestRunEvidence.workerRuntimes} stale_worker_runtimes=${status.latestRunEvidence.staleWorkerRuntimes} artifact_ingestions=${status.latestRunEvidence.artifactIngestions}`);
-      if (status.latestRunEvidence.tasksChangedAfterRun && status.latestRun.syncBackStatus !== 'applied') {
+      if (status.latestRunEvidence.tasksChangedAfterRun) {
         lines.push('- latest_run_evidence may be stale: tasks.md changed after the latest run; inspect the task or rerun before relying on this run.');
-      } else if (status.latestRunEvidence.tasksChangedAfterRun) {
-        lines.push('- latest_run_evidence tasks.md changed after sync-back apply; task completion state is already recorded.');
       }
     }
   } else {
@@ -137,7 +147,7 @@ export function renderRunList(runs: RunSummary[]): string {
   }
   const lines = ['SDD runs'];
   for (const run of runs) {
-    lines.push(`${run.runId}\t${run.status}\tphase=${run.phase ?? 'n/a'}\ttask=${run.currentTask ?? 'n/a'}\tvalidation=${run.validationStatus}\tsync_back=${run.syncBackStatus}\tupdated=${run.updatedAt}`);
+    lines.push(`${run.runId}\t${run.status}\tphase=${run.phase ?? 'n/a'}\ttask=${run.currentTask ?? 'n/a'}\tvalidation=${run.validationStatus}\tupdated=${run.updatedAt}`);
   }
   return lines.join('\n');
 }
@@ -164,13 +174,16 @@ export function renderLocalRunIndexInspection(inspection: LocalRunIndexInspectio
 export function renderRunInspection(inspection: RunInspection): string {
   const lines = [`SDD run ${inspection.summary.runId}`];
   lines.push(`status=${inspection.summary.status} phase=${inspection.summary.phase ?? 'n/a'} task=${inspection.summary.currentTask ?? 'n/a'} updated=${inspection.summary.updatedAt}`);
+  lines.push(`duration elapsed_ms=${inspection.summary.durationBreakdown.elapsedDurationMs} active_ms=${inspection.summary.durationBreakdown.activeRuntimeDurationMs} validation_ms=${inspection.summary.durationBreakdown.validationDurationMs} waiting_ms=${inspection.summary.durationBreakdown.waitingDurationMs} blocked_ms=${inspection.summary.durationBreakdown.blockedDurationMs} slow_reason=${inspection.summary.durationBreakdown.slowReason}`);
+  for (const contributor of inspection.summary.durationBreakdown.topContributors) {
+    lines.push(`- duration ${contributor.kind} ${contributor.durationMs}ms ${contributor.reason}`);
+  }
   lines.push(`validation=${inspection.validation.status} evidence=${inspection.validation.evidence.join(',') || 'none'}`);
-  lines.push(`sync_back=${inspection.syncBack.status} proposal=${inspection.syncBack.proposalPath ?? 'none'}`);
-  lines.push(`task_run_evidence=${inspection.taskRunEvidence.version} gaps=${inspection.taskRunEvidence.gaps.length} sync_back=${inspection.taskRunEvidence.syncBackProposal ?? 'none'}`);
+  lines.push(`task_run_evidence=${inspection.taskRunEvidence.version} gaps=${inspection.taskRunEvidence.gaps.length}`);
   if (inspection.taskEvidenceView) {
     const evidence = inspection.taskEvidenceView;
     lines.push(`task_evidence_view=${evidence.contract} source=${evidence.source} latest_eligible=${evidence.latestEligibleRun?.runId ?? 'none'} compatibility=${evidence.compatibility ?? 'none'} candidates=${evidence.candidates.length} rejected=${evidence.rejected.length}`);
-    lines.push(`task_evidence_payloads active=${evidence.payloads.active.length} candidate=${evidence.payloads.candidate.length} rejected=${evidence.payloads.rejected.length} superseded=${evidence.payloads.superseded.length}`);
+    lines.push(`task_evidence_payloads active=${evidence.payloads.active.length} candidate=${evidence.payloads.candidate.length} partial=${evidence.payloads.partial.length} active_attempt=${evidence.payloads.active_attempt.length} rejected=${evidence.payloads.rejected.length} superseded=${evidence.payloads.superseded.length} quarantined=${evidence.payloads.quarantined.length} stale=${evidence.payloads.stale.length}`);
   }
   lines.push(`artifacts=${inspection.artifacts.length}`);
   for (const artifact of inspection.artifacts) {
@@ -199,84 +212,6 @@ export function renderRunInspection(inspection: RunInspection): string {
   return lines.join('\n');
 }
 
-export function renderSyncBackInspection(inspection: SyncBackInspection): string {
-  const taskId = inspection.taskId ?? 'n/a';
-  const lines = [`SDD sync-back ${taskId}`];
-  lines.push('');
-  lines.push(syncBackResultSentence(inspection));
-  lines.push('');
-  lines.push('Why:');
-  lines.push(`- ${primarySyncBackReason(inspection)}`);
-  lines.push(`- capability_readiness=${syncBackCapabilitySummary(inspection)}`);
-  lines.push(`- task_evidence source=${inspection.taskEvidenceView.source} latest_eligible=${inspection.taskEvidenceView.latestEligibleRun?.runId ?? 'none'} compatibility=${inspection.taskEvidenceView.compatibility ?? 'none'} candidates=${inspection.taskEvidenceView.candidates.length} rejected=${inspection.taskEvidenceView.rejected.length} payloads=active:${inspection.taskEvidenceView.payloads.active.length},candidate:${inspection.taskEvidenceView.payloads.candidate.length},rejected:${inspection.taskEvidenceView.payloads.rejected.length},superseded:${inspection.taskEvidenceView.payloads.superseded.length}`);
-  lines.push('');
-  lines.push('Next:');
-  lines.push(`- ${nextSyncBackAction(inspection)}`);
-  return lines.join('\n');
-}
-
-export function renderSyncBackApplyResult(result: SyncBackApplyResult): string {
-  const inspection = result.inspection;
-  const taskId = inspection.taskId ?? result.taskId;
-  const lines = [`SDD sync-back apply ${taskId}`];
-  lines.push('');
-  lines.push(result.applied ? 'Sync-back applied.' : 'Sync-back was not applied.');
-  lines.push('');
-  lines.push('Why:');
-  lines.push(`- ${result.applied ? `Task status and sync-back note were written to ${result.tasksPath}.` : result.message}`);
-  lines.push('');
-  lines.push('Next:');
-  lines.push(`- ${result.applied ? `Run sdd status --branch ${inspection.branch} to inspect the next workflow intent.` : nextSyncBackAction(inspection)}`);
-  return lines.join('\n');
-}
-
-function syncBackResultSentence(inspection: SyncBackInspection): string {
-  if (inspection.status === 'blocked') {
-    return 'Diagnostic sync-back is blocked before recovery/replay apply.';
-  }
-  if (inspection.applyPolicy.requiresApproval) {
-    return 'Diagnostic sync-back recovery is available and needs review before apply.';
-  }
-  return 'Diagnostic sync-back recovery is available for explicit apply.';
-}
-
-function primarySyncBackReason(inspection: SyncBackInspection): string {
-  if (inspection.reasons.length > 0) {
-    return inspection.reasons[0];
-  }
-  if (inspection.staleVerifyRecoveryCommand) {
-    return `verify.md is stale for ${inspection.taskId ?? inspection.runId}.`;
-  }
-  if (inspection.gaps.length > 0) {
-    return inspection.gaps[0].message;
-  }
-  if (inspection.applyPolicy.reasons.length > 0) {
-    return inspection.applyPolicy.reasons[0];
-  }
-  if (inspection.applyPolicy.requiresApproval) {
-    return 'This diagnostic recovery can write tasks.md, but the apply policy requires review first.';
-  }
-  return 'Validation evidence and sync-back proposal are available for explicit diagnostic recovery.';
-}
-
-function syncBackCapabilitySummary(inspection: SyncBackInspection): string {
-  const readiness = inspection.capabilityReadiness;
-  return `status=${readiness.status}; required=${readiness.requiredDomains.join(',') || 'none'}; accepted=${readiness.accepted.length}; candidate=${readiness.candidate.length}; quarantined=${readiness.quarantined.length}; blocked=${readiness.blocked.length}; authoritative=${readiness.authoritativeForApply}`;
-}
-
-function nextSyncBackAction(inspection: SyncBackInspection): string {
-  if (inspection.staleVerifyRecoveryCommand) {
-    return `${inspection.staleVerifyRecoveryCommand} only if you are intentionally repairing stale verify.md after reviewed task-contract changes.`;
-  }
-  if (inspection.status === 'ready') {
-    const approvedFlag = inspection.applyPolicy.requiresApproval ? ' --approved' : '';
-    const command = `sdd sync-back apply ${inspection.runId} --branch ${inspection.branch} --task ${inspection.taskId ?? 'TASK'}${approvedFlag}`;
-    return inspection.applyPolicy.requiresApproval
-      ? `For diagnostic/recovery replay only: review ${inspection.proposalPath ?? 'the sync-back proposal'} and apply policy, then run ${command}.`
-      : `For diagnostic/recovery replay only, run ${command}.`;
-  }
-  return inspection.approvalCard.nextAction;
-}
 
 export function renderShipResult(result: ShipResult): string {
   const blockedCheck = result.checks.find((check) => check.status === 'BLOCKED');

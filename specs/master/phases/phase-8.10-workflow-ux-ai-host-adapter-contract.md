@@ -9,8 +9,8 @@ Phase 8.10 优化 SDD 在 Claude Code、Codex、OpenCode 等 AI coding hosts 中
 ## 2. 依赖
 
 - depends_on: Phase 8.9 Capability Visibility in Status, Doctor and Ship
-- blocks: Phase 9 Code Graph Signals consumers
-- required_by: Phase 9 optional graph signal consumers and future host adapters
+- blocks: Phase 10 Code Graph Signals consumers
+- required_by: Phase 10 optional graph signal consumers and future host adapters
 
 ## 3. 范围
 

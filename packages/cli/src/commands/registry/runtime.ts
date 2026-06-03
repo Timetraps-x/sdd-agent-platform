@@ -1,5 +1,5 @@
 import { decideCommandTeamRuntime, inspectAgentCapabilityCatalog, inspectCommandTeamRuntime, validateAgentCapabilityCatalog, validateCommandTeamRuntime } from '@sdd-agent-platform/core/registries';
-import { inspectAgentSkillTeamRuntime, inspectCapabilitySource, inspectExternalAgentPackImport, inspectSkillCapability, inspectTeamModePolicy, listCapabilitySources, listSkillCapabilities, validateAgentSkillTeamRuntime } from '@sdd-agent-platform/core/router';
+import { importRuntimeSkillCapability, inspectAgentSkillTeamRuntime, inspectCapabilitySource, inspectExternalAgentPackImport, inspectSkillCapability, inspectTeamModePolicy, listCapabilitySources, listSkillCapabilities, validateAgentSkillTeamRuntime } from '@sdd-agent-platform/core/router';
 import { readBranchOption, readTeamModeActivation } from '../../args.js';
 import { readOption, readRepeatedOptions } from '../../options.js';
 import {
@@ -15,8 +15,11 @@ import {
   renderExternalAgentPackImportInspection,
   renderSkillCapabilityInspect,
   renderSkillCapabilityList,
+  renderRuntimeSkillImportResult,
   renderTeamModePolicy
 } from '../../renderers/registry-runtime.js';
+import { readAllowedEvidenceTypes, readImportSource } from '../../skill-import-args.js';
+import { jsonOutput } from '../../renderers/json.js';
 import type { CliResult } from './types.js';
 
 export async function handleRegistryRuntimeCommand(projectRoot: string, command: string | undefined, subcommand: string | undefined, rest: string[]): Promise<CliResult | null> {
@@ -95,6 +98,38 @@ export async function handleRegistryRuntimeCommand(projectRoot: string, command:
     };
   }
 
+  if (command === 'skill-capabilities' && subcommand === 'import') {
+    const capabilityId = readFirstPositional(rest);
+    const source = readImportSource(readOption(rest, '--source'));
+    const sourceRef = readOption(rest, '--source-ref');
+    const domains = readRepeatedOptions(rest, '--domain');
+    const stages = readRepeatedOptions(rest, '--stage');
+    const evidenceTypes = readAllowedEvidenceTypes(readRepeatedOptions(rest, '--evidence'));
+    if (!capabilityId || !source || !sourceRef || domains.length === 0 || stages.length === 0) {
+      return {
+        exitCode: 2,
+        error: 'Usage: sdd skill-capabilities import <capability_id> --source project|user-global|external --source-ref <path-or-reference> --domain <domain>... --stage <stage>... [--name <name>] [--source-id <source_id>] [--attribution <text>] [--evidence <type>]... [--dry-run] [--force] [--json|--compact-json]'
+      };
+    }
+    const result = await importRuntimeSkillCapability(projectRoot, {
+      capabilityId,
+      source,
+      sourceRef,
+      sourceId: readOption(rest, '--source-id') ?? undefined,
+      name: readOption(rest, '--name') ?? undefined,
+      domains,
+      stages,
+      attribution: readOption(rest, '--attribution') ?? undefined,
+      allowedEvidenceTypes: evidenceTypes.length > 0 ? evidenceTypes : undefined,
+      dryRun: rest.includes('--dry-run'),
+      force: rest.includes('--force')
+    });
+    return {
+      exitCode: result.status === 'blocked' ? 1 : 0,
+      output: rest.includes('--json') || rest.includes('--compact-json') ? jsonOutput(result, rest) : renderRuntimeSkillImportResult(result)
+    };
+  }
+
   if (command === 'skill-capabilities' && subcommand === 'inspect') {
     const capabilityId = rest.find((item) => !item.startsWith('--'));
     if (!capabilityId) {
@@ -167,4 +202,20 @@ export async function handleRegistryRuntimeCommand(projectRoot: string, command:
   }
 
   return null;
+}
+
+
+
+function readFirstPositional(args: string[]): string | undefined {
+  const valuedOptions = new Set(['--source', '--source-ref', '--source-id', '--name', '--domain', '--stage', '--attribution', '--evidence', '--branch', '--task', '--command', '--risk']);
+  for (let index = 0; index < args.length; index += 1) {
+    const item = args[index];
+    if (!item.startsWith('--')) {
+      return item;
+    }
+    if (!item.includes('=') && valuedOptions.has(item) && args[index + 1] && !args[index + 1].startsWith('--')) {
+      index += 1;
+    }
+  }
+  return undefined;
 }

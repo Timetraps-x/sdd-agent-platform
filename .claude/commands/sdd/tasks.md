@@ -6,18 +6,27 @@ sdd_tool: claude-code
 sdd_artifact_kind: command
 sdd_artifact_id: sdd-tasks
 sdd_source: sdd-agent-platform
-sdd_hash: sha256:69dcc6a1bc0fbfa3332aeb1dec1985d37259cd505bc76ae3cf50f0899196c68f
+sdd_hash: sha256:415e76c314bd188f0b502e191fb848742509430020aaba8b8516611820e2515b
 ---
 
-Refine the existing SDD tasks stage outputs as executable task and verification contracts, not a plain TODO list or project-management backlog. Include based_on_plan_hash from status so later plan/spec revisions can mark these contracts stale. Agent visibility: task-planner writes tasks.md; task-quality, dependency/parallelization, validation-strategy, verification-designer, and verification-reviewer roles may participate before contracts freeze.
+Use this generated command as the user-visible bundle for the `tasks -> verifies` runtime stages. First refine specs/<branch>/tasks.md and .sdd/runs/<branch>/tasks/*.md as agent-authored tasks-stage evidence, then continue to verifies through this bundle only after runtime/status targets that internal stage.
 
 Run:
 
 ```bash
+sdd status
 sdd instructions tasks --json
 sdd tasks format
+sdd tasks close --branch <branch> --json
+sdd tasks close --branch <branch> --target verifies --json
 ```
 
-Then write or refine `specs/<branch>/tasks.md` from the approved spec and plan, and ensure `specs/<branch>/verify.md` is created or refreshed by the verification-designer after the task contract is stable. Include Delivery Map, implementation waves, validation batches/waves, review gate declarations, task blocks with acceptance_refs and plan_refs, affected_files, change_surface, implementation_wave, validation_batch, validation_timing, requires_verify_before_next, validation, risk, agent_fit, allowed_agents, required_artifacts, verification_availability, autonomy, plus companion sections for Boundary, Acceptance, Definition of Done, Evidence Expectations, and Implementation Notes.
+Workflow:
 
-Keep metadata inside the ```sdd-task fenced block and companion sections outside it. Use `validation_timing: task_end` and `requires_verify_before_next: true` for strict/high-risk tasks; use `batch_end` or `wave_end` with `validation_batch` only when sequential accumulation is safe. Frontend-only tasks must not declare Maven/Gradle backend build validation. Stop before `sdd do task` when task boundary, acceptance refs, plan refs, evidence requirements, validation batches/waves, or verify contract expectations are unclear.
+1. Write or refine `specs/<branch>/tasks.md` from the approved spec and plan. Include Delivery Map, implementation waves, validation batches/waves, review gate declarations, task blocks with acceptance_refs and plan_refs, affected_files, change_surface, implementation_wave, validation_batch, validation_timing, requires_verify_before_next, validation, risk, agent_fit, allowed_agents, required_artifacts, verification_availability, autonomy, plus companion sections for Boundary, Acceptance, Definition of Done, Evidence Expectations, and Implementation Notes.
+2. Have task-planner/reviewer/tasks-manager author `.sdd/runs/<branch>/tasks/*.md` evidence, including `tasks-collaboration-contract-vN.md`, before `sdd tasks close`. Keep metadata inside the ```sdd-task fenced block and companion sections outside it.
+3. Run `sdd tasks close --branch <branch> --json`; runtime validates refs/frontmatter/contracts, computes hashes, and writes only SQLite.
+4. If the fresh runtime handoff targets `verifies` inside this same bundle, have verification-designer/reviewer/verifies-manager author `specs/<branch>/verify.md` plus `.sdd/runs/<branch>/verifies/*.md` evidence, including `verifies-collaboration-contract-vN.md`.
+5. Run `sdd tasks close --branch <branch> --target verifies --json`; runtime validates verifies-stage refs/contracts and returns the next legal route.
+
+Do not implement code, run validation commands, silently advance to do, or let runtime author Markdown.

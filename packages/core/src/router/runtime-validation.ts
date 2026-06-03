@@ -136,7 +136,7 @@ function validateAgentSkillTeamRuntimeInspection(inspection: AgentSkillTeamRunti
       issues.push(contractIssue(`${source.id}.allowedEvidenceTypes`, 'Capability source has no allowed evidence type.', 'Declare whether output is none, candidate evidence, command output, browser snapshot, design context, execution record, or external reference.'));
     }
     if (source.forbiddenAuthority.length === 0 || !sourceForbidsRuntimeAuthority(source)) {
-      issues.push(contractIssue(`${source.id}.forbiddenAuthority`, 'Capability source does not forbid runtime authority.', 'External sources must forbid lifecycle, completion, sync-back, ship, and permission authority.'));
+      issues.push(contractIssue(`${source.id}.forbiddenAuthority`, 'Capability source does not forbid runtime authority.', 'External sources must forbid lifecycle, completion, truth-alignment, ship, and permission authority.'));
     }
     if (!source.quarantineRequired && source.quarantineStatus !== 'not_required') {
       issues.push(contractIssue(`${source.id}.quarantineStatus`, 'Non-quarantined source has a quarantine status.', 'Use not_required unless quarantine is required.'));
@@ -252,7 +252,7 @@ function sourceDeclaresUnsafeAuthority(source: CapabilitySourceCatalogEntry): bo
 
 function sourceForbidsRuntimeAuthority(source: CapabilitySourceCatalogEntry): boolean {
   const forbidden = source.forbiddenAuthority.join('\n').toLowerCase();
-  return ['lifecycle', 'stage completion', 'sync-back', 'ship', 'permission'].every((term) => forbidden.includes(term));
+  return ['lifecycle', 'stage completion', 'truth-alignment', 'ship', 'permission'].every((term) => forbidden.includes(term));
 }
 
 function builtInProfileAliasTarget(value: string): AgentProfileId | null {

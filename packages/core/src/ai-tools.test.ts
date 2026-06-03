@@ -7,8 +7,10 @@ import path from 'node:path';
 import { doctor } from './doctor/doctor.js';
 import { initProject } from './config/init-project.js';
 import { withManagedHash } from './test-support/fixtures.js';
-import { applyAiToolEntries, checkAiToolEntryDrift } from './ai-tools.js';
+import { applyAiToolEntries, checkAiToolEntryDrift, projectAiToolEntries } from './ai-tools.js';
 
+import { importRuntimeSkillCapability } from './router/runtime-import.js';
+import { inspectSkillCapability } from './router/runtime-inspection.js';
 test('AI entry drift check distinguishes managed drift from user modifications', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-ai-drift-'));
   try {
@@ -135,4 +137,50 @@ Legacy root command.
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('init bootstraps skill import and update re-imports with dedupe', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-skill-import-trigger-'));
+  try {
+    const init = await initProject(root, {
+      skillImports: [{
+        capabilityId: 'user.skill.ui_ux_pro_max',
+        source: 'user_global',
+        sourceRef: 'C:\\Users\\inshn\\.claude\\skills\\ui-ux-pro-max\\SKILL.md',
+        name: 'UI UX Pro Max',
+        domains: ['ui_ux', 'frontend'],
+        stages: ['spec', 'plan', 'test'],
+        allowedEvidenceTypes: ['candidate_evidence', 'design_context'],
+        attribution: 'user-global Claude Code skill'
+      }]
+    });
+
+    assert.equal(init.skillImports[0]?.status, 'created');
+    assert.equal(init.skillImports[0]?.written, true);
+    assert.equal((await inspectSkillCapability(root, 'user.skill.ui_ux_pro_max'))?.source, 'user_global');
+
+    const unchanged = await importRuntimeSkillCapability(root, {
+      capabilityId: 'user.skill.ui_ux_pro_max',
+      source: 'user_global',
+      sourceRef: 'C:\\Users\\inshn\\.claude\\skills\\ui-ux-pro-max\\SKILL.md',
+      name: 'UI UX Pro Max',
+      domains: ['ui_ux', 'frontend'],
+      stages: ['spec', 'plan', 'test'],
+      allowedEvidenceTypes: ['candidate_evidence', 'design_context'],
+      attribution: 'user-global Claude Code skill'
+    });
+
+    assert.equal(unchanged.status, 'unchanged');
+    assert.equal(unchanged.written, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('AI projection includes sdd update command for skill re-import path', () => {
+  const updateEntry = projectAiToolEntries().find((entry) => entry.id === 'sdd-update');
+
+  assert.ok(updateEntry);
+  assert.equal(updateEntry.relativePath, '.claude/commands/sdd/update.md');
+  assert.match(updateEntry.content, /sdd update --import-skill <capability_id>/);
 });

@@ -57,7 +57,7 @@ export async function inspectDocumentChainEvidence(projectRoot: string, branch?:
             level: 'WARN',
             check: 'document_chain_high_risk_evidence',
             message: `High-risk task ${task.id} should require explicit reviewer and validator evidence artifacts.`,
-            action: 'Add artifacts/review-<task>.md and artifacts/validation-<task>.md or equivalent evidence paths.'
+            action: 'Add .sdd/runs/<branch>/do/code-review-vN.md and .sdd/runs/<branch>/test/validation-vN.md or equivalent accepted stage evidence paths.'
           });
         }
         if (task.verificationAvailability.length === 0) {

@@ -15,13 +15,14 @@ import { rebuildLocalRunIndex } from '../run-state/run-index.js';
 import { archiveRun, createRun, readRunState, writeRunState } from '../run-state/run-state.js';
 import { validResultArtifact, validTaskMarkdown, writeBranchDocs } from '../test-support/fixtures.js';
 import { bindTestRunState } from '../test-support/run-state.js';
-import { STAGE_RUN_CONTRACT_VERSION, SUBAGENT_DISPATCH_CONTRACT_VERSION, WORKFLOW_HANDOFF_CONTRACT_VERSION, type RuntimeScope } from '../contracts.js';
+import { EVENT_LOG_CONTRACT, STAGE_RUN_CONTRACT_VERSION, SUBAGENT_DISPATCH_CONTRACT_VERSION, WORKFLOW_HANDOFF_CONTRACT_VERSION, type RuntimeScope } from '../contracts.js';
 import { recordStageRunProjection, recordWorkflowHandoffProjection, type StageRun, type WorkflowHandoff } from '../stage-runtime.js';
 import { decideContextOffload, evaluateContextLoadSignal, recordContextLoadSignalProjection, recordContextOffloadDecisionProjection } from '../context-offload.js';
 import { recordSubagentDispatchProjection, type SubagentDispatch } from '../subagents.js';
 import { runShip } from '../lifecycle/ship.js';
-import { recordRuntimeSyncBackDecision, runtimeScopedId, withRuntimeStore } from '../storage/runtime-store.js';
+import { listRuntimeRepairs, recordRuntimeCapabilityAdoption, recordRuntimeEvent, recordRuntimeTestRun, recordRuntimeTestStep, runtimeScopedId, withRuntimeStore } from '../storage/runtime-store.js';
 import { getProjectStatus } from '../status/project-status.js';
+import { writeVerifyContract } from '../verification/verify-contract.js';
 import { doctor } from './doctor.js';
 
 const execFileAsync = promisify(execFile);
@@ -226,6 +227,101 @@ test('doctor latestOnly ignores older failed run evidence', async () => {
   }
 });
 
+test('doctor reports runtime performance observability warnings', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-runtime-performance-doctor-'));
+  try {
+    await initProject(root);
+    const staleRun = await createRun(root, { runId: 'run-stale' });
+    const missingStepsRun = await createRun(root, { runId: 'run-missing-steps' });
+    const waitingRun = await createRun(root, { runId: 'run-waiting' });
+    const slowRun = await createRun(root, { runId: 'run-slow-validation' });
+
+    const staleState = { ...staleRun, status: 'running' as const, updatedAt: '2020-01-01T00:00:00.000Z' };
+    await withRuntimeStore(root, ({ db }) => {
+      db.prepare('UPDATE runs SET status = ?, updated_at = ?, state_json = ?, state_hash = ? WHERE run_id = ?')
+        .run(staleState.status, staleState.updatedAt, JSON.stringify(staleState), 'test-stale', staleState.runId);
+    });
+    await recordRuntimeTestRun(root, {
+      testRunId: 'test-run-missing-steps',
+      runId: missingStepsRun.runId,
+      partition: 'master',
+      taskId: 'T1',
+      status: 'PASS',
+      startedAt: '2026-05-01T00:00:00.000Z',
+      completedAt: '2026-05-01T00:00:02.000Z',
+      payload: {}
+    });
+    const waitingState = { ...waitingRun, createdAt: '2026-05-01T00:00:00.000Z', updatedAt: '2026-05-01T00:00:40.000Z' };
+    await withRuntimeStore(root, ({ db }) => {
+      db.prepare('DELETE FROM events WHERE run_id = ?').run(waitingRun.runId);
+      db.prepare('UPDATE runs SET updated_at = ?, state_json = ?, state_hash = ? WHERE run_id = ?')
+        .run(waitingState.updatedAt, JSON.stringify(waitingState), 'test-waiting', waitingState.runId);
+    });
+    await recordRuntimeEvent(root, { contract: EVENT_LOG_CONTRACT, runId: waitingRun.runId, time: '2026-05-01T00:00:00.000Z', event: 'agent_invocation_started' });
+    await recordRuntimeEvent(root, { contract: EVENT_LOG_CONTRACT, runId: waitingRun.runId, time: '2026-05-01T00:00:30.000Z', event: 'run_context_bound' });
+    await recordRuntimeTestRun(root, {
+      testRunId: 'test-run-slow-validation',
+      runId: slowRun.runId,
+      partition: 'master',
+      taskId: 'T1',
+      status: 'PASS',
+      startedAt: '2026-05-01T00:00:00.000Z',
+      completedAt: '2026-05-01T00:01:00.000Z',
+      payload: {}
+    });
+    await recordRuntimeTestStep(root, {
+      stepId: 'test-run-slow-validation:001',
+      testRunId: 'test-run-slow-validation',
+      runId: slowRun.runId,
+      taskId: 'T1',
+      command: 'npm test',
+      status: 'PASS',
+      exitCode: 0,
+      durationMs: 45_000,
+      outputArtifact: 'artifacts/test-T1-001.log',
+      payload: { startedAt: '2026-05-01T00:00:00.000Z', endedAt: '2026-05-01T00:00:45.000Z' }
+    });
+
+    const report = await doctor(root, { allRuns: true });
+    const check = report.checks.find((candidate) => candidate.check === 'runtime_performance_observability');
+
+    assert.equal(check?.level, 'WARN');
+    assert.match(check?.message ?? '', /stale_open=.*run-stale/);
+    assert.match(check?.message ?? '', /missing_test_steps=run-missing-steps/);
+    assert.match(check?.message ?? '', /waiting_dominated=run-waiting:30000ms/);
+    assert.match(check?.message ?? '', /host_no_output=run-waiting:30000ms/);
+    assert.match(check?.message ?? '', /slow_validation=run-slow-validation:test-run-slow-validation:001:45000ms/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('doctor reports mixed-version recovery plan without legacy based_on repair', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-mixed-version-recovery-'));
+  try {
+    await initProject(root);
+    const taskMarkdown = validTaskMarkdown('T1', [])
+      .replace('validation:\n  - npm test', 'validation:\n  - ```powershell npm test')
+      .replace('risk: []', 'required_artifacts:\n  - specs/feature/artifacts/implement-T1.md\nrisk: []');
+    await writeBranchDocs(root, 'feature', taskMarkdown);
+    await writeFile(path.join(root, 'specs', 'feature', 'verify.md'), '# Verify\n\nbased_on_tasks_hash: legacy\n', 'utf8');
+
+    const report = await doctor(root, { branch: 'feature', latestOnly: true });
+    const check = report.checks.find((candidate) => candidate.check === 'mixed_version_recovery');
+
+    assert.equal(check?.level, 'FAIL');
+    assert.match(check?.message ?? '', /issues=2/);
+    assert.match(check?.message ?? '', /safe_fixes=1/);
+    assert.match(check?.message ?? '', /behavior_changes=1/);
+    assert.match(check?.message ?? '', /legacy_artifacts=none/);
+    assert.match(check?.message ?? '', /sdd doctor --branch feature --latest-only/);
+    assert.match(check?.action ?? '', /do not promote legacy stale runs as accepted truth/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
 test('doctor trust suite flags mention-only acceptance and weak validator PASS artifacts', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-doctor-trust-'));
   try {
@@ -400,17 +496,19 @@ test('doctor reports unavailable Phase 8 runtime checks as warnings', async () =
     });
 
     const report = await doctor(root, { latestOnly: true, branch: 'master' });
+    const warningRepairs = await listRuntimeRepairs(root, { branchSlug: 'master', status: 'open' });
 
     assert.equal(report.checks.some((check) => check.check === 'lifecycle_risk_decision' && check.level === 'WARN' && /unavailable/.test(check.message)), true);
     assert.equal(report.checks.some((check) => check.check === 'workflow_handoff_state' && check.level === 'WARN' && /unavailable/.test(check.message)), true);
     assert.equal(report.checks.some((check) => check.check === 'context_offload_state' && check.level === 'WARN' && /unavailable/.test(check.message)), true);
     assert.equal(report.checks.some((check) => check.check === 'subagent_dispatch_state' && check.level === 'WARN' && /unavailable/.test(check.message)), true);
+    assert.equal(warningRepairs.some((repair) => repair.blockers.some((blocker) => /lifecycle_risk_decision|workflow_handoff_state|context_offload_state|subagent_dispatch_state/.test(blocker))), false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test('Phase 8.9 surfaces capability health in status, doctor, and ship gates', async () => {
+test('Phase 8.28 blocks release-critical capability gaps until adoption is recorded', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-capability-health-'));
   try {
     await initProject(root);
@@ -422,17 +520,47 @@ test('Phase 8.9 surfaces capability health in status, doctor, and ship gates', a
     const doctorCheck = report.checks.find((check) => check.check === 'capability_health');
     const shipCheck = ship.checks.find((check) => check.name === 'capability_health');
 
-    assert.equal(status.capabilityHealth.status, 'warn');
+    assert.equal(status.capabilityHealth.status, 'blocked');
     assert.equal(status.capabilityHealth.missingBaselineDomains.length, 0);
     assert.equal(status.capabilityHealth.sources.quarantined > 0, true);
     assert.equal(status.capabilityHealth.sources.denied > 0, true);
     assert.deepEqual(status.capabilityHealth.releaseCriticalGaps, ['security-engineering']);
     assert.equal(status.capabilityHealth.warnings.some((warning) => /release-critical capability gap security-engineering/.test(warning)), true);
-    assert.equal(doctorCheck?.level, 'WARN');
+    assert.equal(doctorCheck?.level, 'FAIL');
     assert.match(doctorCheck?.message ?? '', /release_critical_gaps=security-engineering/);
-    assert.equal(shipCheck?.status, 'PASS');
-    assert.match(shipCheck?.message ?? '', /release_critical_gaps=security-engineering/);
-    assert.equal(shipCheck?.nextAction, undefined);
+    assert.equal(shipCheck?.status, 'BLOCKED');
+    const capabilityRepairs = await listRuntimeRepairs(root, { branchSlug: 'master', status: 'open' });
+    assert.equal(capabilityRepairs.some((repair) => repair.blockers.some((blocker) => blocker.startsWith('capability_health:'))), false);
+
+    await recordRuntimeCapabilityAdoption(root, {
+      adoptionId: runtimeScopedId('capability-adoption', 'master', 'ship', 'security-engineering'),
+      branchSlug: 'master',
+      lifecycleStage: 'ship',
+      capabilityDomain: 'security-engineering',
+      sourceId: 'sdd_professional_baseline',
+      status: 'rejected',
+      reason: 'Security capability reviewed; no additional security evidence is required for this scoped release task.',
+      evidenceRefs: ['tasks:SECURITY'],
+      finalAuthority: 'sdd_gate',
+      createdAt: '2026-05-27T00:00:00.000Z',
+      updatedAt: '2026-05-27T00:00:00.000Z',
+      payload: { releaseCritical: true }
+    });
+
+    const adoptedStatus = await getProjectStatus(root, { branch: 'master' });
+    const adoptedReport = await doctor(root, { latestOnly: true, branch: 'master' });
+    const adoptedShip = await runShip(root, { branch: 'master', dryRun: true });
+    const adoptedDoctorCheck = adoptedReport.checks.find((check) => check.check === 'capability_health');
+    const adoptedShipCheck = adoptedShip.checks.find((check) => check.name === 'capability_health');
+
+    assert.equal(adoptedStatus.capabilityHealth.status, 'pass');
+    assert.deepEqual(adoptedStatus.capabilityHealth.releaseCriticalGaps, []);
+    assert.deepEqual(adoptedStatus.capabilityHealth.adoptions.releaseCriticalClosures, ['security-engineering']);
+    assert.equal(adoptedDoctorCheck?.level, 'PASS');
+    assert.match(adoptedDoctorCheck?.message ?? '', /adoption_closures=security-engineering/);
+    assert.equal(adoptedShipCheck?.status, 'PASS');
+    assert.match(adoptedShipCheck?.message ?? '', /adoption_closures=security-engineering/);
+    assert.equal(adoptedShipCheck?.nextAction, undefined);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -461,11 +589,12 @@ test('ship reports token pressure as diagnostic pass', async () => {
   }
 });
 
-test('ship accepts validated runs without requiring sync-back apply', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'sdd-ship-syncback-not-required-'));
+test('ship accepts validated runs without requiring a removed sync-back stage', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-ship-eight-stage-ready-'));
   try {
     await initProject(root);
     await writeBranchDocs(root, 'master', validTaskMarkdown('T1', []));
+    await writeVerifyContract(root, { branch: 'master', branchSource: 'cli_option' });
     const state = await createRun(root, { runId: 'run-1' });
     await bindTestRunState(root, state.runId, 'master', 'T1');
     const bound = await readRunState(root, state.runId);
@@ -483,13 +612,13 @@ test('ship accepts validated runs without requiring sync-back apply', async () =
     const latestRunCheck = ship.checks.find((check) => check.name === 'latest_run');
 
     assert.equal(latestRunCheck?.status, 'PASS');
-    assert.match(latestRunCheck?.message ?? '', /sync_back=not_created/);
+    assert.match(latestRunCheck?.message ?? '', /run=run-1 status=completed validation=pass/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test('doctor reports Phase 8.18 compatibility and Phase 9 readiness diagnostics', async () => {
+test('doctor does not report historical legacy file diagnostics', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-phase818-doctor-'));
   try {
     await initProject(root);
@@ -502,41 +631,10 @@ test('doctor reports Phase 8.18 compatibility and Phase 9 readiness diagnostics'
     await writeFile(path.join(legacyRunDir, 'events.jsonl'), '{}\n', 'utf8');
     await writeFile(path.join(legacyRunDir, 'invocations.jsonl'), '{}\n', 'utf8');
     await writeFile(path.join(legacyRunDir, 'agent-executions', 'legacy.json'), '{}', 'utf8');
-    await writeRunState(root, {
-      ...state,
-      syncBack: {
-        ...state.syncBack,
-        status: 'proposed',
-        proposalPath: 'artifacts/sync-back-proposal.md',
-        proposalDigest: 'legacy-digest'
-      }
-    });
-    await recordRuntimeSyncBackDecision(root, {
-      decisionId: runtimeScopedId(state.runId, 'T1', 'sync-back'),
-      runId: state.runId,
-      branch: 'master',
-      taskId: 'T1',
-      status: 'blocked',
-      proposalPath: 'artifacts/sync-back-proposal.md',
-      proposalDigest: 'legacy-digest',
-      proposalPayloadId: null,
-      reasons: ['legacy divergence'],
-      createdAt: '2026-05-21T00:00:00.000Z',
-      updatedAt: '2026-05-21T00:00:00.000Z',
-      payload: {}
-    });
-
     const report = await doctor(root, { allRuns: true, branch: 'master' });
 
-    const legacyRunFiles = report.checks.find((check) => check.check === 'phase8_18_legacy_run_files');
-    assert.equal(legacyRunFiles?.level, 'WARN');
-    assert.match(legacyRunFiles?.message ?? '', /run-1:state\.json/);
-    assert.match(legacyRunFiles?.message ?? '', /run-1:events\.jsonl/);
-    assert.match(legacyRunFiles?.message ?? '', /run-1:invocations\.jsonl/);
-    assert.doesNotMatch(legacyRunFiles?.message ?? '', /evidence/);
-    assert.equal(report.checks.some((check) => check.check === 'phase8_18_legacy_sidecars' && check.level === 'WARN' && /run-1/.test(check.message)), true);
-    assert.equal(report.checks.some((check) => check.check === 'phase8_18_sync_back_compat' && check.level === 'WARN' && /proposed->blocked/.test(check.message)), true);
-    assert.equal(report.checks.some((check) => check.check === 'phase9_readiness' && check.level === 'PASS' && /optional_advisory_only/.test(check.message)), true);
+    assert.equal(report.checks.some((check) => check.check === 'phase8_18_legacy_run_files'), false);
+    assert.equal(report.checks.some((check) => check.check === 'phase8_18_legacy_sidecars'), false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

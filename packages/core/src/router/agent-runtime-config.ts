@@ -276,7 +276,7 @@ function skillCapabilityEvidenceTypeField(value: string | undefined): SkillCapab
 }
 
 function capabilitySourceKindField(value: string | undefined): CapabilitySourceKind {
-  return value === 'native_host' || value === 'mcp_tool' || value === 'open_source_material' || value === 'mechanism_reference' || value === 'future_adapter' || value === 'project_material' ? value : 'project_material';
+  return value === 'native_host' || value === 'mcp_tool' || value === 'cli_tool' || value === 'user_global_material' || value === 'open_source_material' || value === 'mechanism_reference' || value === 'future_adapter' || value === 'project_material' ? value : 'project_material';
 }
 
 function capabilitySourceQuarantineStatusField(value: string | undefined, fallback: CapabilitySourceQuarantineStatus): CapabilitySourceQuarantineStatus {

@@ -3,7 +3,7 @@ import { inspectLocalRunIndex, queryLocalRunIndex, rebuildLocalRunIndex } from '
 import { archiveRun, createRun, listRuns, readRunState } from '@sdd-agent-platform/core/run-state';
 import { readRunStatus } from '../args.js';
 import { hasHelpFlag, hasPreflightFlag, readOption } from '../options.js';
-import { jsonOutput, wantsJson } from '../renderers/json.js';
+import { isCompactJson, jsonOutput, wantsJson } from '../renderers/json.js';
 import {
   renderLocalRunIndex,
   renderLocalRunIndexInspection,
@@ -148,7 +148,7 @@ export async function handleRunCommand(projectRoot: string, command: string | un
     const json = wantsJson(rest);
     return {
       exitCode: 0,
-      output: json ? jsonOutput(result, rest) : renderRunInspection(result)
+      output: json ? jsonOutput(isCompactJson(rest) ? summarizeRunInspection(result) : result, rest) : renderRunInspection(result)
     };
   }
 
@@ -175,6 +175,57 @@ export async function handleRunCommand(projectRoot: string, command: string | un
   }
 
   return null;
+}
+
+function summarizeRunInspection(inspection: Awaited<ReturnType<typeof inspectRun>>): Record<string, unknown> {
+  return {
+    contract: 'sdd-run-inspection-summary-v1',
+    runId: inspection.summary.runId,
+    status: inspection.summary.status,
+    phase: inspection.summary.phase,
+    task: inspection.summary.currentTask,
+    updatedAt: inspection.summary.updatedAt,
+    validation: inspection.validation,
+    taskRunEvidence: {
+      version: inspection.taskRunEvidence.version,
+      gaps: inspection.taskRunEvidence.gaps.length
+    },
+    taskEvidenceView: inspection.taskEvidenceView ? {
+      contract: inspection.taskEvidenceView.contract,
+      source: inspection.taskEvidenceView.source,
+      latestEligibleRunId: inspection.taskEvidenceView.latestEligibleRun?.runId ?? null,
+      compatibility: inspection.taskEvidenceView.compatibility,
+      candidates: inspection.taskEvidenceView.candidates.length,
+      rejected: inspection.taskEvidenceView.rejected.length,
+      payloads: {
+        active: inspection.taskEvidenceView.payloads.active.length,
+        candidate: inspection.taskEvidenceView.payloads.candidate.length,
+        rejected: inspection.taskEvidenceView.payloads.rejected.length,
+        superseded: inspection.taskEvidenceView.payloads.superseded.length
+      }
+    } : null,
+    counts: {
+      artifacts: inspection.artifacts.length,
+      artifactIngestions: inspection.artifactIngestions.length,
+      worktrees: inspection.worktrees.length,
+      agentExecutions: inspection.agentExecutions.length,
+      teamSessions: inspection.teamSessions.length,
+      workerRuntimes: inspection.workerRuntimes.length,
+      invocationLedger: inspection.invocationLedger.length,
+      events: inspection.eventCount
+    },
+    artifacts: inspection.artifacts.slice(0, 20),
+    artifactIngestions: inspection.artifactIngestions.slice(0, 20).map((ingestion) => ({
+      delegationId: ingestion.delegationId,
+      status: ingestion.status,
+      artifactPath: ingestion.artifactPath,
+      resultStatus: ingestion.resultStatus,
+      delegationStatus: ingestion.delegationStatus,
+      issues: ingestion.issues.length,
+      gaps: ingestion.gaps.length
+    })),
+    recentEvents: inspection.recentEvents
+  };
 }
 function runUsage(subcommand: string | undefined): string {
   if (subcommand === 'create') {

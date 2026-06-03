@@ -66,7 +66,6 @@ export interface LocalRunIndexPartitionTaskEntry {
   runId: string;
   runStatus: RunStatus;
   validationStatus: RunState['validation']['status'];
-  syncBackStatus: RunState['syncBack']['status'];
   affectedFiles: string[];
   updatedAt: string;
 }
@@ -78,7 +77,6 @@ export interface LocalRunIndexAffectedFileEntry {
   taskId: string;
   runId: string;
   runStatus: RunStatus;
-  syncBackStatus: RunState['syncBack']['status'];
   updatedAt: string;
 }
 
@@ -232,7 +230,6 @@ async function buildLocalRunIndexSnapshot(projectRoot: string): Promise<LocalRun
         runId: state.runId,
         runStatus: state.status,
         validationStatus: state.validation.status,
-        syncBackStatus: state.syncBack.status,
         affectedFiles: state.affectedFiles,
         updatedAt: state.updatedAt
       };
@@ -250,7 +247,6 @@ async function buildLocalRunIndexSnapshot(projectRoot: string): Promise<LocalRun
             taskId: state.taskId,
             runId: state.runId,
             runStatus: state.status,
-            syncBackStatus: state.syncBack.status,
             updatedAt: state.updatedAt
           });
         }
@@ -336,7 +332,7 @@ function partitionTaskKey(partition: string, taskId: string): string {
 }
 
 function isActiveRunForAffectedFile(state: RunState): boolean {
-  return state.status !== 'archived' && state.syncBack.status !== 'applied' && state.affectedFiles.length > 0;
+  return state.status !== 'archived' && state.affectedFiles.length > 0;
 }
 
 function contractIssue(field: string, message: string, recommendation: string): ContractValidationIssue {

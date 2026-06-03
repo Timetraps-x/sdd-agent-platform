@@ -1,5 +1,4 @@
 import { handleAiToolsCommand } from './commands/ai-tools.js';
-import { handleArtifactCommand } from './commands/artifact.js';
 import { handleContextCommand } from './commands/context.js';
 import { handleDoctorCommand } from './commands/doctor.js';
 import { handleExecutionCommand } from './commands/execution.js';
@@ -10,8 +9,8 @@ import { handleLifecycleCommand } from './commands/lifecycle.js';
 import { handleRegistryCommand } from './commands/registry.js';
 import { handleRunCommand } from './commands/run.js';
 import { handleStatusCommand } from './commands/status.js';
+import { handleStageCloseCommand } from './commands/stage-close.js';
 import { handleShipCommand } from './commands/ship.js';
-import { handleSyncBackCommand } from './commands/sync-back.js';
 import { handleTasksCommand } from './commands/tasks.js';
 import { handleTestCommand } from './commands/test.js';
 import { handleVerifyCommand } from './commands/verify.js';
@@ -82,20 +81,17 @@ export async function dispatchCli(args: string[], importMetaUrl = import.meta.ur
     return runResult;
   }
 
-  const artifactResult = await handleArtifactCommand(projectRoot, command, subcommand, rest);
-  if (artifactResult) {
-    return artifactResult;
-  }
 
   const governanceResult = await handleGovernanceCommand(projectRoot, command, subcommand, rest);
   if (governanceResult) {
     return governanceResult;
   }
 
-  const syncBackResult = await handleSyncBackCommand(projectRoot, command, subcommand, rest);
-  if (syncBackResult) {
-    return syncBackResult;
+  const stageCloseResult = await handleStageCloseCommand(projectRoot, command, subcommand, rest);
+  if (stageCloseResult) {
+    return stageCloseResult;
   }
+
 
   const shipResult = await handleShipCommand(projectRoot, command, subcommand, rest);
   if (shipResult) {

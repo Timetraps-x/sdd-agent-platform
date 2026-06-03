@@ -1,8 +1,6 @@
-import { writeArtifact } from '../run-state/artifacts.js';
 import { readRunState, writeRunState } from '../run-state/run-state.js';
 import { inspectSddTask } from '../sdd-docs/task-inspection.js';
 import { parseSddBranch } from '../sdd-docs/task-parser.js';
-import { hashTestDocument } from './fixtures.js';
 
 export async function bindTestRunState(root: string, runId: string, branch: string, taskId: string): Promise<void> {
   const state = await readRunState(root, runId);
@@ -22,6 +20,7 @@ export async function bindTestRunState(root: string, runId: string, branch: stri
       specContractHash: model.documents.specContractHash ?? null,
       planContractHash: model.documents.planContractHash ?? null,
       tasksContractHash: model.documents.tasksContractHash ?? null,
+      taskContractHash: task?.contractHash ?? null,
       planBasedOnSpecHash: model.documents.planBasedOnSpecHash ?? null,
       tasksBasedOnPlanHash: model.documents.tasksBasedOnPlanHash ?? null,
       planBasedOnSpecContractHash: model.documents.planBasedOnSpecContractHash ?? null,
@@ -30,41 +29,28 @@ export async function bindTestRunState(root: string, runId: string, branch: stri
   });
 }
 
-export async function markTestRunReadyForSyncBack(root: string, runId: string, taskId: string): Promise<void> {
+export async function markTestRunReadyForShip(root: string, runId: string, taskId: string): Promise<void> {
   const state = await readRunState(root, runId);
-  const proposal = 'status: verified\n';
-  await writeArtifact(root, runId, 'sync-back-proposal.md', proposal);
+  const evidence = [`artifacts/validation-${taskId}.md`];
   await writeRunState(root, {
     ...state,
     status: 'completed',
     tasks: {
       ...state.tasks,
       [taskId]: {
+        ...state.tasks[taskId],
         status: 'implemented_verified',
         implementationStatus: 'implemented',
         verificationStatus: 'pass',
-        validationBatch: null,
-        validationTiming: 'task_end',
-        requiresVerifyBeforeNext: true,
-        gaps: [],
-        artifacts: ['artifacts/sync-back-proposal.md']
+        validationStatus: 'pass',
+        artifacts: [...(state.tasks[taskId]?.artifacts ?? []), ...evidence]
       }
     },
     validation: {
       status: 'pass',
       commands: ['npm test'],
-      evidence: ['artifacts/sync-back-proposal.md']
-    },
-    syncBack: {
-      mode: 'proposal',
-      proposalPath: 'artifacts/sync-back-proposal.md',
-      proposalDigest: hashTestDocument(proposal),
-      sourceVerifyStatus: 'PASS',
-      status: 'proposed'
-    },
-    artifacts: [
-      ...state.artifacts,
-      { path: 'artifacts/sync-back-proposal.md', kind: 'sync_back_proposal', task: taskId, agent: null, createdAt: new Date().toISOString() }
-    ]
+      evidence
+    }
   });
 }
+

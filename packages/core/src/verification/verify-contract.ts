@@ -74,32 +74,13 @@ export async function inspectVerifyContract(projectRoot: string, options: { bran
         action: 'Regenerate verify.md with sdd verifies write or update the frontmatter contract.'
       });
     }
-    if (!model.documents.verifyBasedOnTasksContractHash) {
-      issues.push({
-        level: 'FAIL',
-        field: 'based_on_tasks_contract_hash',
-        message: 'verify.md does not bind to the frozen tasks contract hash.',
-        action: `Run /sdd:tasks or sdd verifies write --branch ${context.partition} --force to regenerate verify.md from the current tasks contract.`
-      });
-    }
-
-    if (model.documents.verifyStale) {
-      issues.push({
-        level: model.documents.verifyBasedOnTasksContractHash ? 'WARN' : 'FAIL',
-        field: 'based_on_tasks_contract_hash',
-        message: model.documents.verifyBasedOnTasksContractHash
-          ? `verify.md is stale for current tasks contract hash ${model.documents.tasksContractHash}.`
-          : 'verify.md cannot be proven current because based_on_tasks_contract_hash is missing.',
-        action: `Run /sdd:tasks or sdd verifies write --branch ${context.partition} --force after reviewing task contract changes.`
-      });
-    }
     const authorRole = readDocumentScalar(raw, 'author_role');
     if (authorRole !== VERIFY_CONTRACT_AUTHOR_ROLE) {
       issues.push({
         level: 'WARN',
         field: 'author_role',
         message: `verify.md must be owned by ${VERIFY_CONTRACT_AUTHOR_ROLE}, not ${authorRole ?? 'missing'}.`,
-        action: 'Regenerate verify.md with a verification-designer role before running sdd test task.'
+        action: 'Regenerate verify.md with a verification-designer role before running sdd test <validation_unit_id-or-validation_text>.'
       });
     }
     const independentFromRoles = readDocumentList(raw, 'independent_from_roles');
@@ -153,14 +134,13 @@ export async function inspectVerifyContract(projectRoot: string, options: { bran
 export async function writeVerifyContract(projectRoot: string, options: { branch?: string | null; branchSource?: ContextBranchSource; force?: boolean } = {}): Promise<WriteVerifyContractResult> {
   const context = await resolveSddContext(projectRoot, options);
   const model = await parseSddBranch(projectRoot, context.partition);
-  const content = renderVerifyContractDocument(model, new Date().toISOString());
+  const content = renderVerifyContractDocument(model);
   const existed = await exists(model.verifyPath);
   if (existed && !options.force) {
     const current = await readFile(model.verifyPath, 'utf8');
-    const currentTasksContractHash = readDocumentScalar(current, 'based_on_tasks_contract_hash');
     const hasCurrentBatchPlan = /^verification_batches:\s*$/m.test(current);
-    const hasContractBinding = Boolean(currentTasksContractHash && currentTasksContractHash !== 'missing');
-    if (current === content || (hasContractBinding && hasCurrentBatchPlan)) {
+    const hasCurrentContract = current.includes(`contract: ${VERIFY_DOCUMENT_CONTRACT_VERSION}`);
+    if (current === content || (hasCurrentContract && hasCurrentBatchPlan)) {
       return {
         branch: context.partition,
         verifyPath: model.verifyPath,
@@ -181,18 +161,14 @@ export async function writeVerifyContract(projectRoot: string, options: { branch
   };
 }
 
-export function renderVerifyContractDocument(model: SddTaskModel, timestamp: string): string {
+export function renderVerifyContractDocument(model: SddTaskModel): string {
   return `---
 contract: ${VERIFY_DOCUMENT_CONTRACT_VERSION}
 version: 1.0.0
 branch: ${model.branch}
-based_on_tasks_contract_hash: ${model.documents.tasksContractHash ?? 'missing'}
-based_on_tasks_hash: ${model.documents.tasksHash ?? 'missing'}
 author_role: ${VERIFY_CONTRACT_AUTHOR_ROLE}
 independent_from_roles:
 ${REQUIRED_INDEPENDENT_FROM_ROLES.map((role) => `  - ${role}`).join('\n')}
-created_at: ${timestamp}
-updated_at: ${timestamp}
 ---
 
 # Verify Contract: ${model.branch}
@@ -216,16 +192,16 @@ ${model.tasks.length > 0 ? model.tasks.map(renderTaskMatrixRow).join('\n') : '| 
 
 - The agent that creates tasks.md must not be the same authority that owns verify.md.
 - The implementer must not own verify.md or perform authoritative goal verification.
-- Reviewer and validator evidence must use run-relative artifacts/<file> paths.
-- Physical evidence files live under branch evidence .sdd/runs/<branchSlug>/evidence/artifacts/.
+- Reviewer and validator evidence must use .sdd/runs/<branch>/test/*.md or .sdd/runs/<branch>/do/*.md refs.
+- Physical evidence files live under branch stage evidence .sdd/runs/<branch>/<stage>/*.md.
 - Goal-level verify must resolve the latest eligible run by branch and task unless --run is explicitly supplied for replay.
 - PASS requires policy-backed acceptance evidence, not mention-only acceptance text.
 - \`/sdd:test\` consumes this contract and must not create or refresh it.
-- Low-level sync-back may inspect or replay the generated proposal for diagnostic/recovery use, but normal workflow completion proceeds through test judgment and ship readiness.
+- Goal-level verification feeds runtime truth-alignment; normal workflow completion proceeds through test judgment, goal verification, and ship readiness.
 
 ## 5. Out of Scope
 
-- This document does not replace runtime.sqlite, branch evidence artifacts, validator reports, or sync-back proposals.
+- This document does not replace runtime.sqlite, branch stage evidence artifacts, validator reports, or truth-alignment projections.
 - This document does not authorize publish, push, tag, release, or source changes outside the selected task boundary.
 `;
 }

@@ -172,9 +172,6 @@ function legacyStageToSddStage(stage: string): SddStage | null {
   if (['goal-verify', 'verify', 'acceptance-verify', 'evidence-judgment'].includes(normalized)) {
     return 'goal-verify';
   }
-  if (['sync-back', 'sync-back-proposal'].includes(normalized)) {
-    return 'sync-back';
-  }
   if (normalized === 'ship') {
     return 'ship';
   }
@@ -186,10 +183,10 @@ function defaultStagesForProfile(profile: LifecycleRiskProfile): SddStage[] {
     return ['do', 'test'];
   }
   if (profile === 'compact') {
-    return ['tasks', 'verifies', 'do', 'test', 'goal-verify', 'sync-back'];
+    return ['tasks', 'verifies', 'do', 'test', 'goal-verify'];
   }
   if (profile === 'full') {
-    return ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'sync-back'];
+    return ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'ship'];
   }
   if (profile === 'research') {
     return ['spec', 'plan', 'verifies'];
@@ -205,7 +202,7 @@ function lifecycleRequiredEvidence(requiredStages: SddStage[], inputRefs: Runtim
     id: 'legacy-lifecycle:test-evidence',
     acceptanceRef: 'legacy-lifecycle-decision',
     kind: 'command',
-    requiredBefore: 'sync-back',
+    requiredBefore: 'ship',
     refs: inputRefs,
     reasons: hardGateHits.length > 0 ? [`Legacy lifecycle hard gates require command evidence: ${hardGateHits.join(', ')}.`] : ['Legacy lifecycle requires validation evidence.']
   }];
@@ -250,7 +247,7 @@ function lifecycleApprovalPolicy(profile: LifecycleRiskProfile, checkpointRequir
 }
 
 function allSddStages(): SddStage[] {
-  return ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'sync-back', 'ship'];
+  return ['spec', 'plan', 'tasks', 'verifies', 'do', 'test', 'goal-verify', 'ship'];
 }
 
 function uniqueStages(values: SddStage[]): SddStage[] {

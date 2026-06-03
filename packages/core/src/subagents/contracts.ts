@@ -26,7 +26,7 @@ export interface SubagentDispatch {
   mode: SubagentDispatchMode;
   status: SubagentDispatchStatus;
   blocking: boolean;
-  requiredBefore: 'handoff' | 'sync-back' | 'ship' | 'never';
+  requiredBefore: 'handoff' | 'ship' | 'never';
   contextRef: RuntimeRef;
   createdAt: string;
   updatedAt: string;

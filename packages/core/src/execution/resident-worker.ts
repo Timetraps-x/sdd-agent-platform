@@ -4,7 +4,7 @@ import { RESIDENT_WORKER_RUNTIME_CONTRACT_VERSION } from '../contracts.js';
 import { contractIssue, messageFromError, type ContractValidationIssue } from '../contracts/issues.js';
 import { listDelegationQueueItems } from '../delegation/queue.js';
 import { isDelegationTerminal } from '../delegation/validation.js';
-import { getLegacyWorkerRuntimeRecordPath, getLegacyWorkerRuntimesDir } from '../runtime-paths.js';
+import { getLegacyWorkerRuntimeRecordPath, getLegacyWorkerRuntimesDir, toBranchStageEvidenceRef } from '../runtime-paths.js';
 import { appendEvent } from '../run-state/events.js';
 import { readRunState, writeRunState } from '../run-state/run-state.js';
 import { exists } from '../storage/json-io.js';
@@ -181,6 +181,7 @@ export async function claimResidentWorkerRuntime(projectRoot: string, options: R
   const state = await readRunState(projectRoot, backgroundResult.runId);
   const delegation = state.delegations[backgroundResult.delegationId];
   const now = new Date().toISOString();
+  const branch = state.gitBranch ?? state.partition ?? 'unscoped';
   const runtime: ResidentWorkerRuntimeRecord = {
     version: RESIDENT_WORKER_RUNTIME_CONTRACT_VERSION,
     runtimeId,
@@ -190,7 +191,7 @@ export async function claimResidentWorkerRuntime(projectRoot: string, options: R
     workerAdapterId,
     delegationId: backgroundResult.delegationId,
     queueItemId: backgroundResult.queueItemId,
-    expectedArtifact: delegation?.expectedArtifact ?? `artifacts/${agent}-${options.taskId}.md`,
+    expectedArtifact: delegation?.expectedArtifact ?? toBranchStageEvidenceRef(branch, agent === 'validator' ? 'test' : 'do', `${agent}-${options.taskId}.md`),
     status: 'claimed',
     claimedAt: now,
     lastHeartbeatAt: null,

@@ -7,7 +7,6 @@ import { inspectWavePlan } from '../planning/wave-plan.js';
 import { inspectRun } from '../run-state/inspect-run.js';
 import { inspectLocalRunIndex } from '../run-state/run-index.js';
 import { getProjectStatus } from '../status/project-status.js';
-import { inspectSyncBack } from '../sync-back/inspect.js';
 import { createRuntimeAnalysisReport } from './findings.js';
 import type { RuntimeAnalysisInputIssue, RuntimeAnalysisOptions, RuntimeAnalysisReport } from './model.js';
 
@@ -27,7 +26,6 @@ export async function buildRuntimeAnalysisReport(projectRoot: string, options: R
   const runInspection = selectedRunId ? await runtimeAnalysisStep(inputIssues, 'run', () => inspectRun(projectRoot, selectedRunId), { runId: selectedRunId }) : null;
   const evidenceSummary = selectedRunId ? await runtimeAnalysisStep(inputIssues, 'evidence', () => buildEvidenceSummaryProjection(projectRoot, { runId: selectedRunId, taskId: selectedTaskId ?? undefined }), { runId: selectedRunId, taskId: selectedTaskId ?? undefined }) : null;
   const contextPackage = selectedTaskId ? await runtimeAnalysisStep(inputIssues, 'context', () => buildContextBuildPackage(projectRoot, { taskId: selectedTaskId, branch, mode: 'do', profile }), { taskId: selectedTaskId }) : null;
-  const syncBack = selectedTaskId ? await runtimeAnalysisStep(inputIssues, 'sync_back', () => inspectSyncBack(projectRoot, { runId: selectedRunId ?? undefined, branch, taskId: selectedTaskId }), { runId: selectedRunId ?? undefined, taskId: selectedTaskId }) : null;
 
   return createRuntimeAnalysisReport({
     generatedAt: new Date().toISOString(),
@@ -43,7 +41,6 @@ export async function buildRuntimeAnalysisReport(projectRoot: string, options: R
     runInspection,
     evidenceSummary,
     contextPackage,
-    syncBack,
     inputIssues
   });
 }

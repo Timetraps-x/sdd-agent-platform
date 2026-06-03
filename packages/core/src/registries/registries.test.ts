@@ -44,7 +44,7 @@ test('Phase 5.2 workflow gates and agent registry expose inspectable contracts',
     assert.equal(agents.agents.some((agent) => agent.id === 'validator'), true);
     assert.ok(doWorkflow);
     assert.equal(doWorkflow.allowedAgents.includes('implementer'), true);
-    assert.equal(doWorkflow.requiredArtifacts.includes('artifacts/validation-<task>.md'), true);
+    assert.equal(doWorkflow.requiredArtifacts.includes('.sdd/runs/<branch>/do/do-manager-vN.md'), true);
     assert.ok(implementer);
     assert.equal(implementer.autonomyCeiling, 'foreground_write');
     assert.equal(implementer.writeBoundary.includes('declared affected files'), true);
@@ -123,7 +123,9 @@ test('Phase 5.5 eval, learning, and context pack contracts validate against ERP 
   assert.equal(contextPack.entryPoint, 'context/memory/MEMORY.md');
   assert.equal(contextPack.runtimeSourcesOfTruth.some((source) => source.includes('.sdd/project.yml')), true);
   assert.equal(contextPack.runtimeSourcesOfTruth.some((source) => source.includes('specs/<branch>')), true);
-  assert.equal(contextPack.runtimeSourcesOfTruth.some((source) => source.includes('.sdd/runs')), true);
+  assert.equal(contextPack.runtimeSourcesOfTruth.some((source) => source.includes('.sdd/runtime.sqlite')), true);
+  assert.equal(contextPack.runtimeSourcesOfTruth.some((source) => source.includes('.sdd/runs/<branch>/<stage>')), true);
+  assert.equal(contextPack.runtimeSourcesOfTruth.some((source) => source.includes('runs/<branch>/<stage>') && !source.includes('.sdd/runs/<branch>/<stage>')), false);
   assert.equal(contextValidation.valid, true);
 });
 
@@ -172,6 +174,16 @@ test('Phase 7.6 agent capability catalog routes domains and material packs witho
     const verifiesMapping = catalog.commandMappings.find((mapping) => mapping.command === 'verifies');
     const contextCapability = catalog.capabilities.find((capability) => capability.domain === 'context_curation');
 
+    const lifecycleHooks = new Set(catalog.capabilities.filter((capability) => capability.domainGroup === 'professional').flatMap((capability) => capability.lifecycleHooks));
+    const requiredLifecycleHooks = [
+      'spec.capability_review',
+      'plan.capability_strategy',
+      'tasks.capability_topology',
+      'do.capability_execution',
+      'test.capability_validation',
+      'goal_verify.capability_truth_alignment',
+      'ship.capability_release_risk'
+    ];
     assert.equal(catalog.version, 'phase-7.6-agent-capability-catalog-v1');
     assert.equal(validation.valid, true);
     assert.equal(catalog.capabilities.length, 19);
@@ -198,8 +210,12 @@ test('Phase 7.6 agent capability catalog routes domains and material packs witho
       assert.equal(pack?.loadPolicy, 'route_when_triggered');
       assert.equal(pack?.forbiddenUses.includes('host-specific skill projection'), true);
     }
+    for (const hook of requiredLifecycleHooks) {
+      assert.equal(lifecycleHooks.has(hook), true);
+    }
     assert.equal(catalog.capabilities.every((capability) => capability.materialPolicy.length > 0 && capability.evidenceExpectation.length > 0), true);
     assert.equal(catalog.capabilities.every((capability) => capability.routing.projectStackTags.length > 0), true);
+    assert.equal(catalog.capabilities.every((capability) => capability.lifecycleHooks.length > 0 && (capability.finalAuthority === 'sdd_contract' || capability.finalAuthority === 'sdd_gate')), true);
     assert.equal(backendCapability?.routing.projectStackTags.includes('api'), true);
     assert.equal(frontendCapability?.routing.projectStackTags.includes('tsx'), true);
     assert.equal(databaseCapability?.routing.projectStackTags.includes('sql'), true);

@@ -3,24 +3,22 @@
 ## Header
 
 - contract: `sdd-event-log-v1`
-- version: `1.3.0`
-- phase: `1.3`
-- storage: `.sdd/runs/<run_id>/events.jsonl`
-- owner: `core/event-log`
-- writer: runtime CLI/core append-only writes
-- readers: doctor, resume, audit, validator, future graph
+- version: `9.23.0`
+- phase: `9.23`
+- storage: `.sdd/runtime.sqlite` event/ledger tables
+- owner: `core/runtime-store`
+- writer: runtime CLI/core append-only SQLite writes
+- readers: doctor, resume, audit, validator, workflow gate, future graph
 
 ## Purpose
 
-`events.jsonl` is append-only runtime history. Each line is one JSON object with a compact summary and paths to larger artifacts.
+Runtime events are append-only SQLite history. Each record stores compact summaries plus refs/hashes to larger agent-authored stage evidence.
 
-## Contract ID Compatibility
+## Storage Boundary
 
-- Canonical Phase 1.3 contract id: `sdd-event-log-v1`. New event log records must use this id.
-- Legacy Phase 1.2 contract id accepted for existing run evidence: `phase-1.2-event-log-contract`.
-- Phase 1.3 readers/audit/doctor specs should accept legacy event records for existing runs and emit `WARN` rather than failing when the record shape is otherwise readable.
-- Migration rule: append new records with the canonical id; never rewrite old JSONL lines only to migrate ids.
-- Unknown contract ids remain `FAIL` for compatibility checks.
+- Events and ledger records live in `.sdd/runtime.sqlite`; runtime does not append Markdown logs.
+- Stage evidence bodies live under `.sdd/runs/<branch>/<stage>/*.md` and are linked by ref/hash.
+- Current audit readers consume SQLite event/ledger records and selected evidence pointers, not per-run filesystem logs.
 ## Record Shape
 
 ```json
@@ -63,8 +61,8 @@ gap_resolution_proposed
 gap_resolved
 gap_deferred
 gap_escalated
-sync_back_proposed
-sync_back_applied
+truth_alignment_recorded
+truth_reconciliation_recorded
 delegation_started
 delegation_completed
 delegation_failed
@@ -72,15 +70,15 @@ delegation_timeout
 delegation_cancelled
 delegation_stale
 delegation_recovered
-artifact_missing
-artifact_invalid
+stage_evidence_missing
+stage_evidence_invalid
 run_completed
 ```
 
 ## Rules
 
-- Events are append-only; never rewrite old lines to hide history.
-- Event data should remain summary-level. Full output belongs in artifact files.
+- Events are append-only; never rewrite old records to hide history.
+- Event data should remain summary-level. Full output belongs in stage evidence files.
 - Terminal events are required for blocking delegations.
 
 - The reserved vocabulary is a static Phase 1.3 contract list, not a runtime implementation requirement.

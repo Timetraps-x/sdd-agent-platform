@@ -6,7 +6,7 @@ import { createDelegationRecord, isDelegationTerminal } from '../delegation/vali
 import { listDelegationQueueItems } from '../delegation/queue.js';
 import { persistDelegation } from '../delegation/run-state.js';
 import { evaluateGovernancePolicy } from '../governance/policy.js';
-import { getRunRelativeArtifactPath, toArtifactRootRelativePath } from '../runtime-paths.js';
+import { normalizeStageEvidenceOrLegacyArtifactRef, toBranchStageEvidenceRef } from '../runtime-paths.js';
 import { appendEvent } from '../run-state/events.js';
 import { createRun, readRunState, writeRunState } from '../run-state/run-state.js';
 import type { DelegationQueueItem } from '../run-state/run-index.js';
@@ -119,10 +119,10 @@ export async function runBackgroundExecutor(projectRoot: string, options: Backgr
   }
 
   const delegationId = options.delegationId ?? `B-${options.taskId}-${agent}-001`;
-  const expectedArtifact = options.artifactPath ? getRunRelativeArtifactPath(toArtifactRootRelativePath(options.artifactPath)) : `artifacts/${agent}-${options.taskId}.md`;
+  const expectedArtifact = options.artifactPath ? normalizeStageEvidenceOrLegacyArtifactRef(options.artifactPath) : toBranchStageEvidenceRef(branch, agent === 'validator' ? 'test' : 'do', `${agent}-${options.taskId}.md`);
   const existingDelegation = boundRunState.delegations[delegationId];
-  if (existingDelegation && isDelegationTerminal(existingDelegation.status)) {
-    issues.push(contractIssue('delegationId', `Delegation ${delegationId} is already terminal.`, 'Create a new delegation id for retry instead of reopening a terminal delegation.'));
+  if (existingDelegation && isDelegationTerminal(existingDelegation.status) && !options.artifactPath) {
+    issues.push(contractIssue('delegationId', `Delegation ${delegationId} is already terminal.`, 'Rerun with an artifact path to idempotently reingest the same digest or allocate a retry attempt for changed evidence.'));
   }
 
   const governance = await evaluateGovernancePolicy(projectRoot, {

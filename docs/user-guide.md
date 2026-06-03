@@ -133,7 +133,7 @@ sdd tasks inspect <task_id> --branch master
 | 要做旧 run 诊断 | CLI `sdd verify task` | 低层兼容命令；不再投影成 slash 用户入口 |
 | 只检查健康状态 | `/sdd` 或当前投影的 doctor 入口 | 诊断入口；检查 run evidence、artifact、状态漂移 |
 
-最常用的是 `/sdd`。不确定下一步时，不要猜命令，先让它读状态。当前 Claude Code 正常投影 `spec`、`plan`、`tasks`、`do`、`test`、`ship`、`doctor`；`sync-back` 仅作诊断/恢复/replay/兼容入口，`sdd verifies ...`、`sdd verify task`、`sdd init`、`sdd update` 和 `sdd instructions <action>` 是 CLI/core 能力，不作为默认 slash 入口平铺。
+最常用的是 `/sdd`。不确定下一步时，不要猜命令，先让它读状态。当前 Claude Code 正常投影 `spec`、`plan`、`tasks`、`do`、`test`、`ship`、`doctor`；`sdd verifies ...`、`sdd verify task`、`sdd init`、`sdd update` 和 `sdd instructions <action>` 是 CLI/core 能力，不作为默认 slash 入口平铺。
 
 ### 5.2 你需要关注的确认点
 
@@ -212,10 +212,8 @@ agent_fit:
 allowed_agents:
   - implementer
   - reviewer
-required_artifacts:
-  - artifacts/implement-T001.md
-  - artifacts/review-T001.md
-  - artifacts/validation-T001.md
+evidence_expectations:
+  - implementation, review, and manager closure evidence are produced by the do-stage collaboration contract
 verification_availability:
   - inspect:README.md
 autonomy: direct_execution_allowed
@@ -242,6 +240,7 @@ Forbidden:
 ````
 
 `#### Boundary`、`#### Acceptance`、`#### Definition of Done`、`#### Evidence Expectations`、`#### Implementation Notes` 必须放在 fenced block 外。
+不要在 `sdd-task` block 中写固定 `required_artifacts` 清单；Phase 9 的证据计划由 runtime `StageWorkOrder` 约束和 stage-manager/LLM 的 `StageCollaborationContract` 决定。
 
 检查任务是否可执行：
 
@@ -274,59 +273,42 @@ sdd tasks route T001 --branch master
 - validation 不为空。
 - gaps 为 0。
 
-### 7.2 创建 run
+### 7.2 查看 do-stage 指令
 
 ```bash
-sdd run create
+sdd instructions do --json
 ```
 
-记录输出中的 `<run_id>`。
+确认当前 CLI 指令要求的是 do-stage collaboration：implementer/reviewer/do-manager 或等价 agent-team 写 `.sdd/runs/<branch>/do/*.md` evidence，runtime 只做 refs/frontmatter 校验、hash 计算和 SQLite projection。
 
-### 7.3 在 task Boundary 内完成变更
+### 7.3 在 task Boundary 内完成变更并写 evidence
 
 例如 task 只允许改 README，就不要改源码、配置、模板或 `.claude` generated entries。
 
-SDD runtime 不会替你判断业务代码正确性；你需要执行 task 的 validation commands，并把证据写入 artifacts。
+SDD runtime 不会替你判断业务代码正确性；你需要执行 task 的 validation commands，并把证据写入 do-stage evidence。常见示例：
 
-### 7.4 生成 result artifacts
-
-推荐使用 `--run <run_id> --write`，让 CLI 直接把合法模板写到 branch-scoped evidence artifact 目录：
-
-```bash
-sdd artifact template artifacts/implement-T001.md --task T001 --agent implementer --branch master --run <run_id> --write
-sdd artifact template artifacts/review-T001.md --task T001 --agent reviewer --branch master --run <run_id> --write
-sdd artifact template artifacts/validation-T001.md --task T001 --agent validator --branch master --run <run_id> --write
+```text
+.sdd/runs/master/do/implementation-v1.md
+.sdd/runs/master/do/code-review-v1.md
+.sdd/runs/master/do/do-manager-v1.md
 ```
 
-然后在每个 artifact 里补充 `## Evidence`。
+这些文件名是常见形态，不是 runtime 固定要求。stage-manager/LLM 可以在 runtime work order 的约束内选择具体 agent-team、skill、materials 和 evidence strategy。
 
 规则：
 
-- `sdd-result.artifacts` 只放 run-relative artifact 路径，例如 `artifacts/validation-T001.md`。
-- 源码、测试文件、命令输出写进 `## Evidence`。
-- validator artifact 必须包含 exact Acceptance text。模板会自动复制，不要改写成同义句。
-- 物理文件存放在 `.sdd/runs/<branchSlug>/evidence/artifacts/`，不要把这个物理路径写进 `sdd-result.artifacts`。
+- evidence Markdown 由 agent-team / stage-manager 写入 `.sdd/runs/<branch>/do/*.md`。
+- evidence frontmatter 应声明 contract、branch、stage、kind、producer、target/review refs、review verdict 或 manager recommendation；hash truth 由 runtime 计算并投影。
+- 源码、测试文件和关键命令摘要写进 evidence 正文或 refs；PASS 命令默认不生成 log artifact，完整 stdout/stderr 只用于 FAIL、BLOCKED、TIMEOUT 或显式 output-as-evidence 的验证单元；不要再把 `sdd-result.artifacts`、PASS logs 或 `test-index` 当作 Phase 9 gate truth。
+- runtime 只读取 refs/frontmatter，计算 hashes，并写 `.sdd/runtime.sqlite` projection；不生成、不修改 Markdown evidence。
 
-### 7.5 校验 artifacts
-
-```bash
-sdd artifact validate <run_id> artifacts/implement-T001.md --task T001 --agent implementer
-sdd artifact validate <run_id> artifacts/review-T001.md --task T001 --agent reviewer
-sdd artifact validate <run_id> artifacts/validation-T001.md --task T001 --agent validator
-```
-
-全部 valid 后再进入 `do`。
-
-### 7.6 执行 do
+### 7.4 执行 do
 
 ```bash
-sdd do task T001 --branch master --run <run_id> \
-  --implement-artifact artifacts/implement-T001.md \
-  --review-artifact artifacts/review-T001.md \
-  --validation-artifact artifacts/validation-T001.md
+sdd do task T001 --branch master
 ```
 
-成功时会看到 task loop completed，并在 run state 中记录 artifact ingestion。
+成功时会看到 do-stage runtime reconciliation 结果；accepted evidence refs 和 task closure truth 记录在 `.sdd/runtime.sqlite`，agent-authored evidence 使用 `.sdd/runs/<branch>/do/*.md`。
 
 ## 8. 验证、决策与出货前检查
 
@@ -338,27 +320,25 @@ sdd test batch validation-batch-1 --branch master
 sdd test wave --branch master --wave 1
 ```
 
-`sdd test task` 适合 strict / task_end 任务，或带 `--run`、`--command` 等显式 narrowed override 的诊断重跑。`batch_end` / `wave_end` 任务应按 `verify.md` 中的 verification batch 或 wave 合并验证；默认 `sdd test task <batchable_task>` 会路由到该任务所属 batch。
+`sdd test task` 适合 strict / task_end 任务，或带 `--command` 等显式 narrowed override 的诊断重跑。`batch_end` / `wave_end` 任务应按 `verify.md` 中的 verification batch 或 wave 合并验证；默认 `sdd test task <batchable_task>` 会路由到该任务所属 batch。
 
-PASS 时会生成并记录逻辑 artifact refs；物理 payload 文件在 `.sdd/runs/<branchSlug>/evidence/artifacts/` 下会带 runId/hash 后缀，便于不可变追踪：
+Phase 9 test-stage evidence 由 test agent-team / test-manager 写入 `.sdd/runs/<branch>/test/*.md`，常见示例：
 
 ```text
-artifacts/test-index-T001.json
-artifacts/test-T001-001.log
-artifacts/test-validation-T001.md
+.sdd/runs/master/test/test-execution-v1.md
+.sdd/runs/master/test/validation-v1.md
+.sdd/runs/master/test/test-manager-v1.md
 ```
 
-其中 `commandStatus`、`evidenceCoverage`、`policyJudgment`、acceptance maps 和 workflow gate decision 会分开呈现；命令成功但 acceptance 映射缺失时返回 BLOCKED，而不是误判 PASS。低层 `sdd verify task` 仅保留用于兼容/诊断。
+runtime 会把 `test_runs`、`test_steps`、`evidenceCoverage`、`policyJudgment`、acceptance maps 和 workflow gate decision 写入 `.sdd/runtime.sqlite`。命令成功但 acceptance 映射缺失时返回 BLOCKED，而不是误判 PASS；`test-index` 只按需作为 runtime read model 暴露，不生成默认 artifact；PASS command output 默认不作为主证据污染 Markdown，失败/阻塞/超时输出才保留完整诊断 payload。
 
 ### 8.2 decision / ship readiness
 
-验证 PASS 后，普通路径不需要机械执行 sync-back。若 policy 需要人判断，先呈现 decision card；否则进入本地只读出货前检查：
+验证 PASS 后进入 goal-verify 和 truthAlignment 判断；若 policy 需要人判断，先呈现 decision card；否则进入本地只读出货前检查：
 
 ```bash
 sdd ship --branch master --dry-run
 ```
-
-低层 `sync-back inspect|apply` 只用于显式诊断、恢复、旧 run replay 或兼容写回。使用时仍必须先 inspect，再按 `apply_policy` 决定是否需要 `--approved`。
 
 ## 9. 前台 subagent 观察和摘要
 
@@ -374,7 +354,7 @@ sdd subagents run T001 --branch master --run <run_id> --agent observer --json
 - `summaryRefs`：digest projection refs，用于审计摘要来源。
 - `doNotReadUnlessNeededRefs`：完整 subagent artifact refs；只有需要深读时再打开。
 
-这些 digest / refs 不能替代 `/sdd:test`、sync-back、ship，也不能作为最终风险判断或 task completion authority。完整 artifact 仍然保存在 `.sdd/runs/<branchSlug>/evidence/artifacts/`。
+这些 digest / refs 不能替代 `/sdd:test`、goal-verify、truthAlignment 或 ship，也不能作为最终风险判断或 task completion authority。Phase 9 stage evidence 位于 `.sdd/runs/<branch>/<stage>/*.md` 并由 `.sdd/runtime.sqlite` projection 索引。
 
 ## 10. 健康检查和审计
 
@@ -436,28 +416,22 @@ id: T001
 - ...
 ````
 
-### 11.3 `artifact validate` invalid
+### 11.3 legacy `artifact validate` invalid
 
-常见原因：
+`sdd artifact template/validate` 是兼容/诊断 facade，不是 Phase 9 主路径。常见原因：
 
-- artifact path 没以 `artifacts/` 开头。
+- legacy artifact path 没以 `artifacts/` 开头。
 - `artifacts:` 没包含当前 artifact 自己。
 - task/agent/status 不匹配。
 - `sdd-result` fenced block 缺字段。
 - validator artifact 没有 exact Acceptance text。
 
-处理：重新生成模板并补充 Evidence。
+处理：只在旧 run replay、诊断或迁移检查中重新生成模板；新 Phase 9 主路径应使用 `.sdd/runs/<branch>/<stage>/*.md` stage evidence，并由 runtime selection pointer 决定 gate truth。
 
 ### 11.4 latest run PASS 但 tasks.md 仍 pending
 
-这是正常状态：Phase 8.13 后普通路径不靠机械 sync-back 把 `tasks.md` 当运行时 ledger。先看 `sdd status` / `/sdd:test` / `sdd ship --dry-run` 的当前门禁；只有显式诊断、恢复、旧 run replay 或兼容写回时才运行：
+这是正常状态：普通路径不把 `tasks.md` 当运行时 ledger。先看 `sdd status` / `/sdd:test` / goal-verify / `sdd ship --dry-run` 的当前门禁；如果 goal-verify 发现 declared truth 与 accepted reality 不一致，由 Orchestrator 按 truthAlignment owner stage 路由回 `spec`、`plan`、`tasks` 或 `verifies` 做最小范围 reconciliation。
 
-```bash
-sdd sync-back inspect <run_id> --branch master --task T001
-sdd sync-back apply <run_id> --branch master --task T001
-```
-
-如果 inspect 输出 `approval_required=true`，需要人工确认后追加 `--approved`。
 
 ### 11.5 当前 Git branch 不是目标 SDD partition
 
@@ -522,12 +496,12 @@ security-key/browser authentication 的快速处理方式：
 - 自动创建 PR、issue、comment。
 - 自动修改共享基础设施、CI/CD、数据库或外部系统。
 - 自动执行 destructive git 或清理未提交变更。
-- 未经确认就对复杂任务执行 `sync-back apply --approved`。
+- 未经确认就对复杂任务执行跨阶段 truth reconciliation 或 release 操作。
 - 自动把多个 task、wave 或 background executor 当成默认主路径。
 
 必须显式确认：
 
-- `sync-back inspect` 输出 `approval_required=true` 后写回 `tasks.md`。
+- truthAlignment 要求 material reconciliation、waiver 或 release 操作时。
 - 修改依赖、CI/CD、部署配置。
 - 对外可见操作。
 - destructive 操作。
@@ -552,23 +526,18 @@ sdd tasks inspect <task_id> [--branch <branch>]
 sdd tasks route <task_id> [--branch <branch>]
 sdd tasks gaps [--branch <branch>]
 
-# run
+# legacy run/artifact diagnostics, not Phase 9 primary evidence
 sdd run create
 sdd run inspect <run_id> [--json|--compact-json]
 sdd run list [--json]
 sdd run archive <run_id> [--reason <text>]
 sdd run index rebuild|inspect|query [options]
-
-# artifact
 sdd artifact template <artifacts/path.md> --task <task_id> --agent <agent> [--branch <branch>] [--run <run_id> --write]
 sdd artifact validate <run_id> <artifacts/path.md> [--task <task_id>] [--agent <agent>] [--json]
 sdd artifact ingestions <run_id> [--json]
 
 # main workflow
-sdd do task <task_id> [--branch <branch>] [--run <run_id>] \
-  [--implement-artifact <path>] \
-  --review-artifact <path> \
-  --validation-artifact <path>
+sdd do task <task_id> [--branch <branch>] [--json]
 
 sdd test task <task_id> [--branch <branch>] [--run <run_id>] [--command <command>] [--json]
 sdd test batch <batch_id> [--branch <branch>] [--approved] [--json]
@@ -576,7 +545,5 @@ sdd test wave [--branch <branch>] [--wave <n>] [--task <task_id>]... [--approved
 sdd ship [--branch <branch>] [--dry-run] [--json]
 sdd subagents run <task_id> [--branch <branch>] [--run <run_id>] --agent <agent> [--json]
 
-sdd verify task <task_id> [--branch <branch>] [--run <run_id>] # compatibility / diagnostics
-sdd sync-back inspect [<run_id>] [--branch <branch>] --task <task_id> [--json] # diagnostic / recovery / replay
-sdd sync-back apply [<run_id>] [--branch <branch>] --task <task_id> [--approved] [--json] # diagnostic / recovery / replay
+sdd verify task <task_id> [--branch <branch>] [--run <run_id>] # low-level diagnostics
 ```

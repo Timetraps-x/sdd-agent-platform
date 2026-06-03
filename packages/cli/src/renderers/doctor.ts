@@ -22,7 +22,7 @@ function doctorNextActions(failures: DoctorReport['checks'], warnings: DoctorRep
     return [
       primary ?? 'sdd status',
       'sdd run index rebuild',
-      'sdd sync-back inspect --task <task_id> --branch <branch>',
+      'sdd status --branch <branch>',
       'sdd doctor fast --branch <branch>'
     ].filter((item, index, items) => items.indexOf(item) === index);
   }

@@ -34,7 +34,7 @@ export function phase63ProjectRuntimeConfig(): string {
       forbidden_authority:
         - lifecycle gate authority
         - stage completion decision
-        - sync-back apply decision
+        - truth-alignment approval
         - ship readiness pass
         - permission escalation
       allowed_use: declarative taxonomy and capability mapping only

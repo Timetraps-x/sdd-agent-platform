@@ -10,6 +10,8 @@ import { writeBranchDocs } from '../test-support/fixtures.js';
 import { writeVerifyContract } from './verify-contract.js';
 import { runValidationWave } from './validation-wave.js';
 import { renderReviewGateResult, runReviewGate } from './review-gate.js';
+import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '../risk.js';
+import { parseSddBranch } from '../sdd-docs/task-parser.js';
 
 function taskMarkdown(taskId: string, command: string, wave: number): string {
   return `### ${taskId}: Review gate task
@@ -50,8 +52,9 @@ ${taskMarkdown('T1', 'node -e "process.stdout.write(\'one\')"', 1)}
 ${taskMarkdown('T2', 'node -e "process.stdout.write(\'two\')"', 1)}`);
     await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option' });
 
+    await seedLifecycleRiskDecision(root, 'feature');
     const wave = await runValidationWave(root, { branch: 'feature', wave: 1, approved: true });
-    const expectedEvidenceRefs = wave.taskResults.flatMap((taskResult) => [taskResult.validationArtifact, taskResult.indexArtifact].filter((ref): ref is string => Boolean(ref))).sort();
+    const expectedEvidenceRefs = wave.taskResults.flatMap((taskResult) => [taskResult.validationArtifact].filter((ref): ref is string => Boolean(ref))).sort();
     const result = await runReviewGate(root, {
       branch: 'feature',
       taskId: 'T1',
@@ -75,3 +78,7 @@ ${taskMarkdown('T2', 'node -e "process.stdout.write(\'two\')"', 1)}`);
     await rm(root, { recursive: true, force: true });
   }
 });
+async function seedLifecycleRiskDecision(root: string, branch: string): Promise<void> {
+  const model = await parseSddBranch(root, branch);
+  await recordLifecycleRiskDecisionProjection(root, evaluateLifecycleRiskDecisionForModel(branch, model));
+}

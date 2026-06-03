@@ -93,7 +93,7 @@ function dependencyReadinessEntry(taskId: string, dependencyId: string, dependen
     status: dependency.status,
     ready: false,
     reason: dependencyRequiresVerifiedBoundary(dependency)
-      ? `Task ${taskId} depends on ${dependency.id}, but ${dependency.id} has not passed required verification; run sdd test task ${dependency.id} before continuing ${taskId}.`
+      ? `Task ${taskId} depends on ${dependency.id}, but ${dependency.id} has not passed required verification; run sdd test task-${dependency.id} before continuing ${taskId}.`
       : `Task ${taskId} depends on ${dependency.id}, but ${dependency.id} is not implemented; run sdd do task ${dependency.id} before continuing ${taskId}.`
   };
 }

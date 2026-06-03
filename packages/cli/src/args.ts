@@ -10,7 +10,7 @@ import { readOption } from './options.js';
 
 export function readContextBuildMode(args: string[], name: string): ContextBuildMode | null {
   const value = readOption(args, name);
-  return value === 'do' || value === 'verify' || value === 'sync-back' || value === 'doctor' ? value : null;
+  return value === 'do' || value === 'verify' || value === 'doctor' ? value : null;
 }
 
 export function readTeamModeActivation(args: string[], fallback?: TeamModeActivation): TeamModeActivation | undefined {
@@ -74,7 +74,7 @@ export function readRunStatus(args: string[], name: string): RunStatus | null {
 }
 
 export function readGovernancePolicyOperation(value: string | undefined): GovernancePolicyOperation | null {
-  return value === 'background_executor' || value === 'wave_executor' || value === 'sync_back_apply' || value === 'destructive_git' || value === 'external_interaction' || value === 'cleanup' ? value : null;
+  return value === 'background_executor' || value === 'wave_executor' || value === 'destructive_git' || value === 'external_interaction' || value === 'cleanup' ? value : null;
 }
 
 export function readTaskArtifactOptions(args: string[]): Record<string, string> {
