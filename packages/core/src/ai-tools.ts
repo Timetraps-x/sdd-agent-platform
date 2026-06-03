@@ -90,7 +90,7 @@ Use the local or globally installed \`sdd\` CLI as the source of truth for this 
 2. Run \`sdd instructions overview --json\` only when the next action is unclear or you need the full dynamic command contract.
 3. Dynamic routing comes from CLI/core output, not this skill text; follow the recommended next command before choosing a projected command bundle (\`spec\`, \`plan\`, \`tasks\`, \`do\`, \`test\`, \`ship\`, or \`doctor\`). The \`tasks\` bundle covers \`tasks -> verifies\`; the \`test\` bundle covers \`test -> goal-verify\`.
 4. If the intent is still ambiguous after status, ask one clarifying question before spec/plan/do/test/ship work.
-5. For risky requests that mention state-machine, concurrency, database, SQL, security, API/schema, CI/build, or external unknowns, run \`sdd lifecycle decide --from-text <text>\` before spec/plan work.
+5. For risky requests that mention state-machine, concurrency, database, SQL, security, API/schema, CI/build, or external unknowns, run \`sdd lifecycle decide --from-text <text> --branch <branch> --json\` before spec/plan work so the same risk signals become branch-scoped active lifecycle authority.
 6. If status reports workflow_status=not_started, start the spec stage for the resolved Git branch partition; do not use \`sdd init\` as the workflow branch entry.
 7. If status points to gaps, drift, or doctor/update work, handle that maintenance action before do/test/ship.
 8. If status recommends a task, run \`sdd tasks inspect <task_id>\` and use the task Boundary and Acceptance before starting \`do\`.

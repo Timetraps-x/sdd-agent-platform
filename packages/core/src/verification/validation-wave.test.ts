@@ -13,6 +13,7 @@ import { readTaskEvidenceView } from '../run-state/task-evidence.js';
 import { writeVerifyContract } from './verify-contract.js';
 import { planValidationWave, renderValidationWaveResult, runValidationWave } from './validation-wave.js';
 import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '../risk.js';
+import { recordLifecycleGraphBundle } from '../lifecycle-graph.js';
 import { parseSddBranch } from '../sdd-docs/task-parser.js';
 
 function taskMarkdown(taskId: string, command: string, wave: number): string {
@@ -360,7 +361,9 @@ ${batchTaskMarkdown('T1', 'node -e "process.stdout.write(\'one\')"', 'docs-batch
 
 async function seedLifecycleRiskDecision(root: string, branch: string): Promise<void> {
   const model = await parseSddBranch(root, branch);
-  await recordLifecycleRiskDecisionProjection(root, evaluateLifecycleRiskDecisionForModel(branch, model));
+  const decision = evaluateLifecycleRiskDecisionForModel(branch, model);
+  await recordLifecycleRiskDecisionProjection(root, decision);
+  await recordLifecycleGraphBundle(root, decision);
 }
 
 test('validation wave blocks missing verify without generating runtime evidence', async () => {

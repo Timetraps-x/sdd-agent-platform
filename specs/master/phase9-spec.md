@@ -82,6 +82,8 @@ Managers may interpret, aggregate, recommend, and request transitions based on r
 
 Runtime decisions must be policy-computable from structured inputs. If legality or closure cannot be computed from contracts, refs, freshness, blockers, lifecycle policy, review results, accepted evidence candidates, or manager recommendations, runtime must return a non-terminal next action such as `needs_more_evidence`, `needs_manager_rework`, `needs_scope_resolution`, or `human_required`; runtime must not infer missing semantic truth.
 
+P0-0 invariant: risk-to-lifecycle graph is the first runtime control-plane dependency. Status, doctor, instructions, slash commands, and stage-local entries must not recommend or execute workflow movement until a fresh runtime-owned lifecycle decision has produced an active graph instance and the relevant stage preflight/work order projection.
+
 ## Stage boundary, automation boundary, and rule precedence
 
 A `stage` is exactly one active lifecycle node such as `spec`, `plan`, `tasks`, `verifies`, `do`, `test`, `goal-verify`, or `ship`. Transitions such as `spec -> plan`, `do -> test`, or `goal-verify -> ship` are inter-stage progression, not intra-stage collaboration. `sync-back` is no longer an active Phase 9 stage; its responsibility is represented by truth-alignment and truth-reconciliation runtime projections consumed by `ship`.
@@ -111,47 +113,71 @@ When rules conflict, precedence is:
 
 Runtime never treats advisory signals, LLM rationale, or manager preference as a substitute for policy-computable closure truth.
 
-## Lifecycle modes
+## Lifecycle modes and P0-0 risk graph
 
-Phase 9 must preserve adaptive lifecycle routing:
+Phase 9 must preserve adaptive lifecycle routing, but profile selection is not enough. The runtime must turn composite semantic risk signals into a registered `LifecycleGraphTemplate` and a persisted `LifecycleGraphInstance`; all downstream route, status, doctor, preflight, handoff, and closure decisions consume that graph instance instead of recomputing document-chain heuristics.
 
 | Mode | Required stage pattern | Agent-team behavior |
 |---|---|---|
-| direct | `do -> test` | no-op/lightweight stage contract; no stage-manager or agent-team unless upgraded |
-| compact | `tasks -> verifies -> do -> test -> goal-verify -> ship` | team-lite where risk requires it; ship consumes truth-alignment status |
+| direct | resolved target -> `do -> test` | no-op/lightweight stage contract; no stage-manager or agent-team unless upgraded |
+| compact | thin spec/task boundary -> `tasks -> verifies -> do -> test -> goal-verify -> ship` | team-lite where risk requires it; skipped `plan` is explicit in the graph, not inferred by missing files |
 | full | `spec -> plan -> tasks -> verifies -> do -> test -> goal-verify -> ship` | stage-manager + required professional capability collaboration |
-| research | `spec -> plan -> verifies` | scout-first, artifact-first research, no implementation without lifecycle transition |
-| blocked | no forward stage | clarification, repair, missing evidence, or required next action |
+| research | `spec -> plan -> verifies` or research-only graph until resolved | scout-first, artifact-first research, no implementation without lifecycle transition |
+| blocked | no forward stage | clarification, repair, missing evidence, human approval, or required next action |
 
 `ship` remains a final readiness gate over runtime truth, truth alignment/reconciliation, doctor, accepted evidence, capability health, and open repairs.
 
+Risk decision responsibilities:
+
+| Owner | Responsibility | Not allowed |
+|---|---|---|
+| LLM/orchestrator | extract intent, ambiguity, candidate risk signals, and human-facing rationale from prose/context | own gates, silently downgrade, or invent lifecycle legality |
+| Specialist agent/subagent | independently inspect domain evidence, code, docs, external references, and validation feasibility | make workflow-affecting decisions or satisfy gates by recommendation alone |
+| Runtime | normalize signals, apply deterministic policy/hard gates/combinations, select graph template, instantiate active graph, persist projections, compute legal next action | infer missing semantic truth or write Markdown |
+| Human/project owner | resolve high-impact, low-confidence, irreversible, external-state, release-sensitive, or policy-conflict checkpoints | bypass hard gates without an explicit recorded override path |
+
+The P0 risk signal set must cover at least: data/metric correctness, aggregation/query semantics, business-rule semantics, UI/backend contract, API contract, database schema, state transition, security/permission, external dependency, validation oracle clarity, irreversible or external side effect, and multi-module/cross-layer impact.
+
 ## Lifecycle-aware stage registration
 
-Phase 9 must not hard-code a single full-chain invalidation rule. Each lifecycle profile registers a stage graph that declares which stages exist, which stages are required/skipped/blocked, and which downstream stages consume which upstream artifacts.
+Phase 9 must not hard-code a single full-chain invalidation rule. Each lifecycle profile registers a graph template that declares nodes, edges, required/skipped/blocked stages, handoff obligations, required artifact kinds, schema versions, and downstream consumer edges.
 
 ```text
-Lifecycle profile
-  -> registered stage graph
-  -> canonical artifact contracts
-  -> runtime decision contracts
-  -> stage evidence contracts
-  -> consumption edges with stale behavior
-  -> persisted graph projection in runtime.sqlite
+CompositeRiskDecision
+  -> LifecycleGraphTemplate
+  -> LifecycleGraphInstance
+  -> LifecycleRouteProjection
+  -> StageWorkOrderProjection
+  -> EvidenceSelectionProjection
+  -> DiagnosticProjection
 ```
 
-The registered graph is static platform capability; the active graph for a branch/task/run/change scope is runtime truth and must be persisted as a SQLite projection. Risk changes produce a new `LifecycleRiskDecision`, re-derive the active graph, and invalidate or block affected stage closures through the registered consumer edges.
+The registered graph template is static platform capability; the active graph instance for a branch/task/run/change scope is runtime truth and must be persisted as a SQLite projection. Risk changes produce a new `LifecycleRiskDecision`, re-derive the active graph instance, and invalidate or block affected stage closures through registered consumer edges.
 
 The baseline lifecycle graph semantics are:
 
 | Mode | Canonical consumer graph | Spec dependency semantics |
 |---|---|---|
 | direct | resolved target -> do -> test | no accepted `spec.md` required unless the target binds to an existing workflow object that already consumes spec truth |
-| compact | thin spec -> thin plan/tasks -> verifies -> do/test -> goal-verify -> ship | requires a minimal reviewed and accepted spec when downstream semantic artifacts are produced; ship blocks on truth alignment unless a bounded reconciliation preserves accepted evidence |
+| compact | thin spec/task boundary -> tasks -> verifies -> do/test -> goal-verify -> ship | required and skipped nodes are explicit; `plan.md` missing is legal only when the active graph skips plan |
 | full | spec -> plan -> tasks -> verifies -> do/test -> goal-verify -> ship | accepted spec is root truth; spec changes stale the declared consumer frontier, while semantic-impact classification decides whether downstream evidence is preserved or invalidated |
 | research | research evidence/clarification -> accepted spec when resolved -> plan/verifies | unresolved research has no downstream-consumable spec; resolved research activates the spec consumer edges |
 | blocked | blocked decision -> runtime evidence/recommended next action | no downstream-consumable canonical artifact is accepted |
 
 Skipped stages do not participate in stale propagation. A stage only becomes stale because it declares a consumer edge to a changed upstream artifact, runtime decision, or evidence set.
+
+## Active Runtime Contract projections
+
+The active runtime contract is the only workflow truth surface consumed by AI entries and CLI read models:
+
+| Projection | Required contents | Primary consumers |
+|---|---|---|
+| `LifecycleRouteProjection` | active graph id/template/version, current node, legal next actions, blocked actions, earliest missing handoff, skipped nodes, repair action | status, slash commands, router, doctor |
+| `StageWorkOrderProjection` | workOrderId, target stage/task, required input refs, required output kinds, artifact schemas, targetRef/targetHash, selected agents/materials, closure command | stage-local commands, generated instructions, managers |
+| `EvidenceSelectionProjection` | accepted/selected refs, roles, schema versions, stale/rejected/superseded/quarantined refs, primary-vs-supporting evidence classification | gates, ship, status, inspect, doctor |
+| `DiagnosticProjection` | blocker type, owner stage, expected/actual state, repair command, legacy/candidate fallback info, doctor hints | doctor, status verbose, repair UX |
+
+Stage-local entries must be preflight-first: `/sdd:plan`, `/sdd:tasks`, `/sdd:do`, `/sdd:test`, and `/sdd:ship` first request the route/work-order projection. If blocked, they must not author normal stage evidence, bind a normal run, write canonical Markdown, or guess missing schemas. Generated instructions must come from the same schema definitions used by runtime validators.
 
 ## Stage artifact closure
 
@@ -214,7 +240,7 @@ Phase 9 evidence must be classified by authority before it is consumed. `.sdd/ru
 
 Successful command output should not create log artifacts by default. If a current consumer needs auditability, keep only compact metadata in runtime tables/read models; FAIL/BLOCKED/TIMEOUT/error/truncated/unsafe-cache output remains scoped diagnostic payload. `test-index-*` artifacts are removed from the evidence path and exposed only as runtime read models when needed. Capability diagnostics belong in status/doctor/runtime projections only when consumed, not in validation Markdown.
 
-Phase 9.32 removal is safe only after runtime-backed lookup surfaces exist. Status, inspect, selected-evidence projections, and doctor diagnostics must expose current selected primary evidence, test run/read-model data, acceptance maps, and retained diagnostic refs so users and AI do not infer truth from raw run directories.
+Phase 9.33 removal is safe only after Phase 9.32 active runtime contract and runtime-backed lookup surfaces exist. Status, inspect, selected-evidence projections, and doctor diagnostics must expose current selected primary evidence, test run/read-model data, acceptance maps, and retained diagnostic refs so users and AI do not infer truth from raw run directories.
 
 Manager closure requests remain useful stage-local reasoning and recommendations, but stage completion is only true when runtime can compute legality, freshness, accepted evidence, blockers, gate state, and closure outcome. Doctor may report unsafe legacy or derived evidence usage, but repair must not promote it to accepted truth.
 
@@ -304,7 +330,7 @@ Rework exhaustion is a boundary crossing. When a stage-local loop reaches its co
 
 ## Phase 9.x rollout map
 
-Phase 9 lands the common protocol one lifecycle edge or authority projection at a time. Each subphase keeps runtime-stage automation bounded, records closure truth in SQLite, and returns inter-stage progression to Host Orchestrator/runtime routing. Phase 9.16–9.31 freeze command routing, entry authority, SQLite projection, evidence selection, truth reconciliation, current-state authority, manager/team boundaries, real validation, and document hash/metadata authority. Phase 9.32 then hardens artifact governance so low-value PASS logs, test-index artifacts, derived evidence, legacy refs, and manager recommendations are removed from or prevented from entering accepted gate truth.
+Phase 9 lands the common protocol one lifecycle edge or authority projection at a time. Each subphase keeps runtime-stage automation bounded, records closure truth in SQLite, and returns inter-stage progression to Host Orchestrator/runtime routing. Phase 9.16–9.31 freeze command routing, entry authority, SQLite projection, evidence selection, truth reconciliation, current-state authority, manager/team boundaries, real validation, and document hash/metadata authority. Phase 9.32 then repairs the P0 risk-to-lifecycle graph authority and active runtime contract so status, instructions, doctor, router, work orders, and stage-local entries share the same legal workflow truth. Phase 9.33 follows with artifact governance so low-value PASS logs, test-index artifacts, derived evidence, legacy refs, and manager recommendations are removed from or prevented from entering accepted gate truth.
 
 | Phase | Stage closure | Accepted surface | Evidence surface | Runtime output |
 |---|---|---|---|---|
@@ -339,7 +365,8 @@ Phase 9 lands the common protocol one lifecycle edge or authority projection at 
 | 9.29 | advisory nextIntent and status projection | `NextIntentProjection` with primary, alternatives, allowed, blocked, and recommended distinctions | projection UX validation across status/instructions/slash/CLI | advisory nextIntent/readiness read model where execution checks gates and blockers, not primary equality |
 | 9.30 | unified entries and real validation | generated slash commands, CLI commands, and instruction outputs over the six-bundle model | real CLI/generated-entry/stage-manager validation evidence | final pass matrix for clean six-bundle flow, multi-task do, validation-unit test, ship truth gate, immutability, and absence of old surfaces |
 | 9.31 | document hash boundary and metadata simplification | raw hash, normalized content hash, contract hash, accepted dependency edge, and current observed state are separate authority surfaces | golden tests and migration/doctor repair docs; no new root `runs` or Markdown runtime metadata | normalized spec/plan hash canonicalizer, simplified metadata policy, close-only accepted edges, and doctor repair current-state rebuild boundary |
-| 9.32 | artifact governance and evidence hygiene | Evidence Role Contract, Selected Evidence Read Contract, Diagnostic Retention Contract, removal-first PASS output policy, test-index artifact removal/read-model-only boundary, and legacy ref diagnostics | `.sdd/runs/<branch>/<stage>/*.md` remains navigable evidence storage, while accepted truth is exposed through runtime-selected evidence/read models and PASS logs/test-index artifacts/derived summaries are not generated by default | remove-safe order plus gate/doctor rules that prevent low-value artifacts, root `runs/...`, `artifacts/...`, manager recommendation, or derived coverage from satisfying primary evidence obligations |
+| 9.32 | risk lifecycle graph and active runtime contract P0 | `LifecycleGraphInstance`, `LifecycleRouteProjection`, `StageWorkOrderProjection`, `EvidenceSelectionProjection`, and `DiagnosticProjection` are branch-scoped runtime truth/read models | normal stage evidence is authored only after graph/work-order preflight allows it; blocked preflight may expose diagnostic projection only | graph-aware status/instructions/doctor/router, visible work orders, preflight-first stage entries, blocker-specific repair, and real LLM/generated-entry validation |
+| 9.33 | artifact governance and evidence hygiene | Evidence Role Contract, Selected Evidence Read Contract, Diagnostic Retention Contract, removal-first PASS output policy, test-index artifact removal/read-model-only boundary, and legacy ref diagnostics | `.sdd/runs/<branch>/<stage>/*.md` remains navigable evidence storage, while accepted truth is exposed through runtime-selected evidence/read models and PASS logs/test-index artifacts/derived summaries are not generated by default | remove-safe order plus gate/doctor rules that prevent low-value artifacts, root `runs/...`, `artifacts/...`, manager recommendation, or derived coverage from satisfying primary evidence obligations |
 
 ## Phase 9 scope
 
@@ -371,7 +398,8 @@ In scope:
 - Add Phase 9.29 for advisory nextIntent and shared status/projection UX.
 - Add Phase 9.30 for unified slash/CLI/instruction entries plus real CLI/generated-entry/stage-manager validation before implementation proceeds.
 - Add Phase 9.31 for document hash boundary and metadata simplification: `specNormalizedContentHash`, `planNormalizedContentHash`, raw-vs-contract hash separation, close-only accepted dependency edges, and doctor repair as current-state rebuild only.
-- Add Phase 9.32 for artifact governance and evidence hygiene: Evidence Role Contract, Selected Evidence Read Contract, Diagnostic Retention Contract, remove-safe implementation order, removal-first PASS command output, test-index artifact removal/read-model-only boundary, capability diagnostics outside validation Markdown, and root `runs/...` / `artifacts/...` diagnostic-only policy.
+- Add Phase 9.32 for risk lifecycle graph and active runtime contract P0: composite risk signals, registered lifecycle graph templates, persisted graph instances, `LifecycleRouteProjection`, `StageWorkOrderProjection`, `EvidenceSelectionProjection`, `DiagnosticProjection`, graph-aware status/instructions/doctor/router, and stage-local preflight-first behavior.
+- Add Phase 9.33 for artifact governance and evidence hygiene after 9.32 is stable: Evidence Role Contract, Selected Evidence Read Contract, Diagnostic Retention Contract, remove-safe implementation order, removal-first PASS command output, test-index artifact removal/read-model-only boundary, capability diagnostics outside validation Markdown, and root `runs/...` / `artifacts/...` diagnostic-only policy.
 - Preserve direct/simple no-op behavior without forcing unneeded semantic documents.
 - Add runtime closure decisions for structured manager closure requests, not free-form agent declarations.
 - Add clarification gate, manager-rework, scope-resolution, and decision records for load-bearing ambiguity or non-computable transitions.
@@ -429,4 +457,5 @@ Out of scope for Phase 9:
 - AC-33: Phase 9.29 defines nextIntent as advisory and requires status, instructions, generated slash entries, and CLI outputs to share the same projection fields while execution checks readiness and blockers.
 - AC-34: Phase 9.30 requires real CLI/generated-entry/stage-manager validation for clean six-bundle flow, multi-task do, validation-unit test, semantic binding, truth alignment, ship, repeated-close immutability, migration/backfill, and absence of old sync-back/artifact surfaces.
 - AC-35: Phase 9.31 defines raw hash, normalized content hash, contract hash, dependency edge, and current observed state as separate authority surfaces; `specs/<branch>/*.md` stops carrying runtime-maintained hash/edge metadata, and doctor repair cannot silently accept stale downstream truth.
-- AC-36: Phase 9.32 defines artifact governance so PASS logs, test-index artifacts, derived evidence, legacy refs, root `runs/...`, and manager closure requests are removed from or prevented from satisfying primary gate obligations, while runtime-backed status/inspect/selected-evidence surfaces still expose valid primary evidence and retained diagnostics.
+- AC-36: Phase 9.32 defines the P0 risk-to-lifecycle graph authority so `/sdd` and `/sdd:spec` persist a lifecycle graph instance, status/instructions/doctor/router consume `LifecycleRouteProjection`, stage-local entries are preflight-first, work orders expose schemas/refs/workOrderId, and real LLM/generated-entry validation proves no source-code schema lookup or illegal stage authoring is required.
+- AC-37: Phase 9.33 defines artifact governance so PASS logs, test-index artifacts, derived evidence, legacy refs, root `runs/...`, and manager closure requests are removed from or prevented from satisfying primary gate obligations, while runtime-backed status/inspect/selected-evidence surfaces still expose valid primary evidence and retained diagnostics.

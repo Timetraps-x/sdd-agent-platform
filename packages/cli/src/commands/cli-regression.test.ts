@@ -41,6 +41,7 @@ import { evaluateGovernancePolicy, inspectGovernancePolicy } from '@sdd-agent-pl
 import { createDelegationRecord } from '@sdd-agent-platform/core/delegation';
 import { writeVerifyContract } from '@sdd-agent-platform/core/verification';
 import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '@sdd-agent-platform/core/risk';
+import { recordLifecycleGraphBundle } from '@sdd-agent-platform/core/lifecycle-graph';
 import { getRuntimeStorePath } from '@sdd-agent-platform/core/runtime-paths';
 
 const execFileAsync = promisify(execFile);
@@ -60,7 +61,9 @@ function forceRuntimeRunState(projectRoot: string, state: CliRegressionRunState)
 
 async function seedLifecycleRiskDecision(projectRoot: string, branch: string): Promise<void> {
   const model = await parseSddBranch(projectRoot, branch);
-  await recordLifecycleRiskDecisionProjection(projectRoot, evaluateLifecycleRiskDecisionForModel(branch, model));
+  const decision = evaluateLifecycleRiskDecisionForModel(branch, model);
+  await recordLifecycleRiskDecisionProjection(projectRoot, decision);
+  await recordLifecycleGraphBundle(projectRoot, decision);
 }
 
 
@@ -113,12 +116,12 @@ test('CLI status treats missing workflow docs as inspectable state with host-neu
     const parsed = JSON.parse(statusJson.stdout) as { nextIntent: { canonicalCommand: string; commandSemantics: string; hostProjections: Array<{ host: string; status: string; entry: string | null }> } };
 
     assert.match(status.stdout, /next_intent .*semantics=inspection_navigation/);
-    assert.match(status.stdout, /next sdd tasks gaps --branch master/);
+    assert.match(status.stdout, /next sdd lifecycle decide --branch master --json/);
     assert.doesNotMatch(status.stdout, /next \/sdd:/);
-    assert.equal(parsed.nextIntent.canonicalCommand, 'sdd tasks gaps --branch master');
+    assert.equal(parsed.nextIntent.canonicalCommand, 'sdd lifecycle decide --branch master --json');
     assert.equal(parsed.nextIntent.commandSemantics, 'inspection_navigation');
     assert.deepEqual(parsed.nextIntent.hostProjections.map((projection) => `${projection.host}:${projection.status}`), ['claude_code:active', 'codex:future', 'opencode:active']);
-    assert.equal(parsed.nextIntent.hostProjections.find((projection) => projection.host === 'claude_code')?.entry, '/sdd:tasks gaps --branch master');
+    assert.equal(parsed.nextIntent.hostProjections.find((projection) => projection.host === 'claude_code')?.entry, '/sdd lifecycle decide --branch master --json');
     assert.equal(parsed.nextIntent.hostProjections.find((projection) => projection.host === 'codex')?.entry, null);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -150,10 +153,11 @@ test('CLI stage close routes before legacy stage commands and avoids legacy arti
     assert.doesNotMatch(`${specEntry.stdout}\n${planEntry.stdout}`, /(?<!\.sdd[\\/])runs[\\/]|evidence[\\/]artifacts|artifacts[\\/]/);
 
 
+    await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'lifecycle', 'decide', '--from-text', 'Update state-machine database API contract with concurrency risk', '--branch', 'dev', '--json'], { cwd: root });
     const plan = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'plan', 'close', '--branch', 'dev', '--json'], { cwd: root })
       .then((result) => ({ code: 0, stdout: result.stdout }))
       .catch((error: { code: number; stdout: string }) => ({ code: error.code, stdout: error.stdout }));
-    const parsed = JSON.parse(plan.stdout) as { contract: string; stage: string; branch: string; registeredArtifactRefs: string[]; registeredCollaborationContracts: unknown[] };
+    const parsed = JSON.parse(plan.stdout) as { contract: string; stage: string; branch: string; registeredArtifactRefs: string[]; registeredCollaborationContracts: unknown[]; closureRefs: { reasons: string[] } };
 
     assert.equal(plan.code, 1);
     assert.equal(parsed.contract, 'sdd-stage-close-cli-result-v1');
@@ -161,7 +165,17 @@ test('CLI stage close routes before legacy stage commands and avoids legacy arti
     assert.equal(parsed.stage, 'plan');
     assert.deepEqual(parsed.registeredArtifactRefs, []);
     assert.deepEqual(parsed.registeredCollaborationContracts, []);
+    assert.match(parsed.closureRefs.reasons.join('\n'), /Stage plan close is not the current legal lifecycle action; expected spec\./);
     assert.doesNotMatch(plan.stdout, /(?<!\.sdd[\\/])runs[\\/]|evidence[\\/]artifacts|artifacts[\\/]/);
+
+    const specClose = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'spec', 'close', '--branch', 'dev', '--json'], { cwd: root })
+      .then((result) => ({ code: 0, stdout: result.stdout }))
+      .catch((error: { code: number; stdout: string }) => ({ code: error.code, stdout: error.stdout }));
+    const parsedSpecClose = JSON.parse(specClose.stdout) as { contract: string; stage: string; branch: string; closureRefs: { reasons: string[] } };
+    assert.equal(parsedSpecClose.contract, 'sdd-stage-close-cli-result-v1');
+    assert.equal(parsedSpecClose.stage, 'spec');
+    assert.equal(parsedSpecClose.branch, 'dev');
+    assert.doesNotMatch(parsedSpecClose.closureRefs.reasons.join('\n'), /Stage spec is skipped/);
 
     const testHelp = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'test', 'close', '--help'], { cwd: root });
     const removedSyncBack = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'sync-back', 'close', '--help'], { cwd: root })
@@ -174,6 +188,37 @@ test('CLI stage close routes before legacy stage commands and avoids legacy arti
     assert.match(removedSyncBack.stderr, /Unknown command: sync-back close --help/);
     assert.doesNotMatch(`${removedSyncBack.stdout}\n${removedSyncBack.stderr}`, /Usage: sdd sync-back/);
     assert.match(shipHelp.stdout, /Usage: sdd ship close/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('CLI spec close advances active lifecycle graph to plan handoff', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-spec-close-advances-graph-cli-'));
+  const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');
+  const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'dev', validTaskMarkdown('T1', []));
+    await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'lifecycle', 'decide', '--from-text', 'Update state-machine database API contract with concurrency risk', '--branch', 'dev', '--json'], { cwd: root });
+    const specEntry = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'spec', '--branch', 'dev', '--compact-json'], { cwd: root });
+    const parsedSpecEntry = JSON.parse(specEntry.stdout) as { runtimeAuthority: { workOrders: Array<{ stage: string; workOrderId: string }> } };
+    const specWorkOrderId = parsedSpecEntry.runtimeAuthority.workOrders.find((workOrder) => workOrder.stage === 'spec')?.workOrderId;
+    assert.equal(typeof specWorkOrderId, 'string');
+    const specContent = await readFile(path.join(root, 'specs', 'dev', 'spec.md'), 'utf8');
+    await writeAcceptedSpecStageArtifacts(root, 'dev', hashTestDocument(specContent), specWorkOrderId);
+
+    const specClose = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'spec', 'close', '--branch', 'dev', '--json'], { cwd: root });
+    const parsedSpecClose = JSON.parse(specClose.stdout) as { stageDecision: { status: string }; handoff: { fromStage: string; toStage: string; status: string } | null };
+    assert.equal(parsedSpecClose.stageDecision.status, 'completed');
+    assert.equal(parsedSpecClose.handoff?.fromStage, 'spec');
+    assert.equal(parsedSpecClose.handoff?.toStage, 'plan');
+
+    const planEntry = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'plan', '--branch', 'dev', '--compact-json'], { cwd: root });
+    const parsedPlanEntry = JSON.parse(planEntry.stdout) as { runtimeAuthority: { status: string; nextStage: string | null; canonicalCommand: string | null } };
+    assert.equal(parsedPlanEntry.runtimeAuthority.status, 'fresh');
+    assert.equal(parsedPlanEntry.runtimeAuthority.nextStage, 'plan');
+    assert.equal(parsedPlanEntry.runtimeAuthority.canonicalCommand, 'sdd plan --branch dev --json');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -808,8 +853,8 @@ test('CLI do task exposes Phase 6 route and persisted evidence visibility', asyn
     assert.match(inspect.stdout, /mode=review-lite activation=force cost=low/);
     assert.match(inspect.stdout, /task_evidence_view=phase-8\.12-task-evidence-view-v1 source=runtime\.sqlite\+branch-evidence-payloads/);
     assert.match(inspect.stdout, /task_evidence_payloads active=/);
-    assert.match(status.stdout, /next_intent bundle=do target=do resume=start stage=do intent=continue_do semantics=gate_execution/);
-    assert.match(status.stdout, /canonical="sdd do task ONBOARDING-1 --branch master"/);
+    assert.match(status.stdout, /next_intent bundle=tasks target=tasks resume=start stage=tasks intent=inspect_task semantics=inspection_navigation/);
+    assert.match(status.stdout, /canonical="sdd instructions tasks --branch master --json"/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -847,6 +892,32 @@ test('CLI do task semantically binds natural task text and avoids legacy evidenc
     assert.equal(parsed.routeDecision.stageRouteBinding?.targetId, 'LOGIN-1');
     assert.match(parsed.evidence.pathScope, /\.sdd\/runs\/<branch>\/do\/\*\.md/);
     assert.doesNotMatch(result.stdout, /(?<!\.sdd[\\/])runs[\\/]|evidence[\\/]artifacts|artifacts[\\/]/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('CLI do task preflight follows active lifecycle legal stage before do authoring', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-do-lifecycle-route-cli-'));
+  const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');
+  const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []));
+    await writeVerifyContract(root, { branch: 'feature', branchSource: 'cli_option', force: true });
+    await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'lifecycle', 'decide', '--from-text', 'Update state-machine database API contract with concurrency risk', '--branch', 'feature', '--json'], { cwd: root });
+
+    const preflight = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'do', 'task', 'T1', '--branch', 'feature', '--preflight', '--json'], { cwd: root })
+      .then((result) => ({ code: 0, stdout: result.stdout }))
+      .catch((error: { code: number; stdout: string }) => ({ code: error.code, stdout: error.stdout }));
+    const parsed = JSON.parse(preflight.stdout) as { status: string; sideEffects: string; blockers: string[]; nextAction: string | null };
+
+    assert.equal(preflight.code, 1);
+    assert.equal(parsed.status, 'BLOCKED');
+    assert.equal(parsed.sideEffects, 'none');
+    assert.match(parsed.blockers.join('\n'), /Active lifecycle graph routes to spec; do is not the current legal stage/);
+    assert.equal(parsed.nextAction, 'sdd spec --branch feature --json');
+    assert.doesNotMatch(preflight.stdout, /(?<!\.sdd[\\/])runs[\\/]|evidence[\\/]artifacts|artifacts[\\/]/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -988,7 +1059,7 @@ test('CLI help and preflight for side-effect commands do not expose legacy artif
     await writeBranchDocs(root, 'feature', `${validTaskMarkdown('T1', [])}\n${validTaskMarkdown('T2', []).replace('T1', 'T2').replace('risk: []', 'risk:\n  - security')}`);
 
     const doHelp = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'do', 'task', 'T1', '--branch', 'feature', '--help'], { cwd: root });
-    const doPreflight = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'do', 'task', 'T1', '--branch', 'feature', '--preflight'], { cwd: root });
+    const doPreflight = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'do', 'task', 'T1', '--branch', 'feature', '--preflight'], { cwd: root }).catch((error: { code: number; stdout: string }) => error) as { code: number; stdout: string };
     const riskyPreflight = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'do', 'task', 'T2', '--branch', 'feature', '--preflight'], { cwd: root }).catch((error: { code: number; stdout: string }) => error) as { code: number; stdout: string };
     const runPreflight = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'run', 'create', '--preflight'], { cwd: root });
     const artifactRejected = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'artifact', 'template', '--help'], { cwd: root }).then((result) => ({ code: 0, stdout: result.stdout, stderr: result.stderr })).catch((error: { code: number; stdout: string; stderr: string }) => ({ code: error.code, stdout: error.stdout, stderr: error.stderr }));
@@ -998,8 +1069,9 @@ test('CLI help and preflight for side-effect commands do not expose legacy artif
 
     assert.match(doHelp.stdout, /Usage: sdd do task/);
     assert.match(doHelp.stdout, /--approved/);
-    assert.match(doPreflight.stdout, /command=do task/);
-    assert.match(doPreflight.stdout, /SDD command preflight PASS/);
+    assert.equal(doPreflight.code, 1);
+    assert.match(doPreflight.stdout, /SDD command preflight BLOCKED/);
+    assert.match(doPreflight.stdout, /Stage-local entry requires an active lifecycle decision created by \/sdd or \/sdd:spec/);
     assert.equal(riskyPreflight.code, 1);
     assert.match(riskyPreflight.stdout, /SDD command preflight BLOCKED/);
     assert.match(riskyPreflight.stdout, /human approval before validation/);
@@ -1576,8 +1648,12 @@ test('CLI lifecycle decide extracts from text and file', async () => {
     await writeFile(riskFile, riskText);
     const fromText = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'lifecycle', 'decide', '--from-text', riskText], { cwd: root });
     const fromFileJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'lifecycle', 'decide', '--from-file', riskFile, '--json'], { cwd: root });
+    const branchJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'lifecycle', 'decide', '--from-text', riskText, '--branch', 'feature', '--json'], { cwd: root });
     const rejected = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'lifecycle', 'decide', '--from-text', riskText, '--from-file', riskFile], { cwd: root }).catch((error: { code: number; stderr: string }) => error) as { code: number; stderr: string };
     const parsed = JSON.parse(fromFileJson.stdout) as { riskExtraction: { source: string }; record: { decision: { profile: string; hard_gate_hits: string[] } }; autonomyCeiling: string };
+    const parsedBranch = JSON.parse(branchJson.stdout) as { lifecycleAuthorityProjection: { lifecycleRouteProjection: { status: string; canonicalCommand: string | null }; stageWorkOrderProjectionCount: number }; lifecycleRiskProjection: { status: string } | null };
+    const statusJson = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'status', '--branch', 'feature', '--compact-json'], { cwd: root });
+    const parsedStatus = JSON.parse(statusJson.stdout) as { nextIntent: { stage: string; canonicalCommand: string } };
 
     assert.match(fromText.stdout, /Lifecycle Risk Gate/);
     assert.match(fromText.stdout, /source=from_text/);
@@ -1588,6 +1664,11 @@ test('CLI lifecycle decide extracts from text and file', async () => {
     assert.equal(parsed.riskExtraction.source, 'from_file');
     assert.equal(parsed.record.decision.profile, 'full');
     assert.equal(parsed.autonomyCeiling, 'full_sdd_with_checkpoint');
+    assert.equal(parsedBranch.lifecycleAuthorityProjection.lifecycleRouteProjection.status, 'ready');
+    assert.equal(parsedBranch.lifecycleAuthorityProjection.lifecycleRouteProjection.canonicalCommand, 'sdd spec --branch feature --json');
+    assert.equal(parsedBranch.lifecycleAuthorityProjection.stageWorkOrderProjectionCount, 8);
+    assert.equal(parsedStatus.nextIntent.stage, 'spec');
+    assert.equal(parsedStatus.nextIntent.canonicalCommand, 'sdd spec --branch feature --json');
     assert.equal(rejected.code, 2);
     assert.match(rejected.stderr, /only one of --from-text or --from-file/);
   } finally {
@@ -1715,6 +1796,116 @@ test('CLI init bootstraps skill import and update re-imports without duplicates'
 
 
 
+
+
+async function writeAcceptedSpecStageArtifacts(root: string, branch: string, specHash: string, workOrderId: string): Promise<void> {
+  const dir = path.join(root, '.sdd', 'runs', branch, 'spec');
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'spec-collaboration-contract-v1.md'), specCollaborationContractArtifact(branch, workOrderId), 'utf8');
+  await writeFile(path.join(dir, 'scout.md'), specScoutArtifact(branch), 'utf8');
+  const review = specReviewArtifact(branch, specHash);
+  const reviewHash = hashTestDocument(review);
+  await writeFile(path.join(dir, 'spec-review-v1.md'), review, 'utf8');
+  await writeFile(path.join(dir, 'spec-manager-v1.md'), specManagerArtifact(branch, specHash, reviewHash), 'utf8');
+}
+
+function specCollaborationContractArtifact(branch: string, workOrderId: string): string {
+  return `---
+contract: sdd-stage-collaboration-contract-v1
+branch: ${branch}
+stage: spec
+kind: stage_collaboration_contract
+producer: spec-manager
+workOrderId: ${workOrderId}
+selectedAgents:
+  - scout
+  - spec-drafter
+  - spec-reviewer
+selectedSkills:
+  - cap.norm_discovery
+  - cap.uncertainty_resolution
+selectedMaterialPacks:
+  - project-norms
+  - uncertainty-map
+evidenceContracts:
+  - sdd-spec-scout-artifact-v1
+  - sdd-spec-review-artifact-v1
+  - sdd-spec-manager-artifact-v1
+checkpointPlan:
+  - scout_context
+  - review_before_closure
+writableRefs:
+  - specs/${branch}/spec.md
+  - .sdd/runs/${branch}/spec/scout.md
+  - .sdd/runs/${branch}/spec/spec-review-v1.md
+  - .sdd/runs/${branch}/spec/spec-manager-v1.md
+authorityAttempts: []
+maxReworkAttempts: 2
+allowAutoWithinStage: true
+allowAutoNextStage: false
+authorityCeiling: proposal_input
+---
+
+# Spec Collaboration Contract
+
+Spec-manager selected the spec-stage team and evidence strategy within runtime constraints.
+`;
+}
+
+function specScoutArtifact(branch: string): string {
+  return `---
+contract: sdd-spec-scout-artifact-v1
+branch: ${branch}
+stage: spec
+kind: scout_context
+producer: scout
+---
+
+# Scout Context
+
+The scout captured project norms and constraints for the spec drafter and reviewer.
+`;
+}
+
+function specReviewArtifact(branch: string, specHash: string): string {
+  return `---
+contract: sdd-spec-review-artifact-v1
+branch: ${branch}
+stage: spec
+kind: spec_review
+producer: spec-reviewer
+targetRef: specs/${branch}/spec.md
+targetHash: ${specHash}
+verdict: approved
+findingCount: 0
+blockingCount: 0
+---
+
+# Spec Review
+
+Verdict: approved.
+`;
+}
+
+function specManagerArtifact(branch: string, specHash: string, reviewHash: string): string {
+  return `---
+contract: sdd-spec-manager-artifact-v1
+branch: ${branch}
+stage: spec
+kind: manager_closure_request
+producer: spec-manager
+targetRef: specs/${branch}/spec.md
+targetHash: ${specHash}
+reviewRef: .sdd/runs/${branch}/spec/spec-review-v1.md
+reviewHash: ${reviewHash}
+recommendation: close_stage
+---
+
+# Spec Manager Coordination
+
+Recommendation: close_stage.
+`;
+}
 
 
 async function initializeGitRepository(root: string): Promise<void> {

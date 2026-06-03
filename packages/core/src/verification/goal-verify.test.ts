@@ -240,7 +240,7 @@ test('runGoalVerify maps validation evidence to acceptance coverage without lega
     assert.equal(inspection.taskRunEvidence.validation.status, 'pass');
     assert.equal(status.latestRun?.runId, state.runId);
     assert.equal(status.tasks.pending, 1);
-    assert.equal(status.recommendedNextCommand, 'sdd ship close --branch feature --compact-json');
+    assert.equal(status.recommendedNextCommand, 'sdd lifecycle decide --branch feature --json');
 
     const ledgerBeforeRerun = await listInvocationLedgerEntries(root, state.runId);
     await runGoalVerify(root, {

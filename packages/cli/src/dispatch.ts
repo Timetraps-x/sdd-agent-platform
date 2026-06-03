@@ -61,7 +61,7 @@ export async function dispatchCli(args: string[], importMetaUrl = import.meta.ur
     return aiToolsResult;
   }
 
-  const instructionsResult = await handleInstructionsCommand(command, subcommand, rest);
+  const instructionsResult = await handleInstructionsCommand(projectRoot, command, subcommand, rest);
   if (instructionsResult) {
     return instructionsResult;
   }

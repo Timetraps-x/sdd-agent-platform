@@ -6,6 +6,7 @@ import { hasHelpFlag, hasPreflightFlag, readOption } from '../options.js';
 import { jsonOutput, wantsJson } from '../renderers/json.js';
 import { inspectSddTask, parseSddBranch, type SddTask, type SddTaskModel } from '@sdd-agent-platform/core/sdd-docs';
 import { evaluateTaskWorkflowGate } from '@sdd-agent-platform/core/risk';
+import { routeSddTask } from '@sdd-agent-platform/core/router';
 
 export interface CliResult {
   exitCode: number;
@@ -53,7 +54,7 @@ export async function handleVerifyCommand(projectRoot: string, command: string |
     }
     const binding = await resolveDoTaskBinding(projectRoot, taskInputs[0], rest);
     if (binding.blockers.length > 0) {
-      const preflight = commandPreflightFromBinding(binding, binding.blockers);
+      const preflight = commandPreflightFromBinding(binding, binding.blockers, null);
       return {
         exitCode: 1,
         output: wantsJson(rest) ? jsonOutput(preflight, rest) : commandPreflightOutput(preflight, rest)
@@ -198,6 +199,7 @@ interface CommandPreflightResult {
   sideEffects: 'none';
   status: 'PASS' | 'BLOCKED';
   blockers: string[];
+  nextAction: string | null;
 }
 
 interface DoTaskBatchPreflightResult {
@@ -295,7 +297,18 @@ async function doTaskPreflight(projectRoot: string, taskInput: string, args: str
       blockers.push(workflowGate.primaryReason);
     }
   }
-  return commandPreflightFromBinding(binding, blockers);
+  const routeDecision = await routeSddTask(projectRoot, {
+    taskId: binding.taskId,
+    branch: readBranchOption(args),
+    teamModeActivation: readTeamModeActivation(args),
+    approved: args.includes('--approved'),
+    recordBinding: false,
+    enforceLifecycleStage: true
+  });
+  if (routeDecision.blockedReason) {
+    blockers.push(routeDecision.blockedReason);
+  }
+  return commandPreflightFromBinding(binding, blockers, routeDecision.blockedReason ? routeDecision.nextAction : null);
 }
 
 async function resolveDoTaskBinding(projectRoot: string, taskInput: string, args: string[]): Promise<DoTaskBindingResult> {
@@ -339,7 +352,7 @@ function unresolvedTaskBinding(model: SddTaskModel, taskInput: string, matches: 
   };
 }
 
-function commandPreflightFromBinding(binding: DoTaskBindingResult, blockers: string[]): CommandPreflightResult {
+function commandPreflightFromBinding(binding: DoTaskBindingResult, blockers: string[], nextAction: string | null): CommandPreflightResult {
   return {
     contract: 'sdd-command-preflight-v1',
     command: 'do task',
@@ -348,7 +361,8 @@ function commandPreflightFromBinding(binding: DoTaskBindingResult, blockers: str
     binding: binding.bindingSource ? { source: binding.bindingSource, title: binding.task?.title ?? null } : null,
     sideEffects: 'none',
     status: blockers.length > 0 ? 'BLOCKED' : 'PASS',
-    blockers
+    blockers,
+    nextAction
   };
 }
 
@@ -382,5 +396,6 @@ function commandPreflightOutput(preflight: CommandPreflightResult | string, task
   }
   const blockers = preflight.blockers.length > 0 ? `\nblockers=${preflight.blockers.length}\n${preflight.blockers.map((blocker) => `- ${blocker}`).join('\n')}` : '';
   const binding = preflight.binding ? `\nbinding=${preflight.binding.source}:${preflight.requestedTask}->${preflight.taskId}` : '';
-  return `SDD command preflight ${preflight.status}\ncommand=${preflight.command}\ntask=${preflight.taskId}${binding}\nside_effects=${preflight.sideEffects}${blockers}`;
+  const nextAction = preflight.nextAction ? `\nnext_action=${preflight.nextAction}` : '';
+  return `SDD command preflight ${preflight.status}\ncommand=${preflight.command}\ntask=${preflight.taskId}${binding}\nside_effects=${preflight.sideEffects}${blockers}${nextAction}`;
 }

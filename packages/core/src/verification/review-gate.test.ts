@@ -11,6 +11,7 @@ import { writeVerifyContract } from './verify-contract.js';
 import { runValidationWave } from './validation-wave.js';
 import { renderReviewGateResult, runReviewGate } from './review-gate.js';
 import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '../risk.js';
+import { recordLifecycleGraphBundle } from '../lifecycle-graph.js';
 import { parseSddBranch } from '../sdd-docs/task-parser.js';
 
 function taskMarkdown(taskId: string, command: string, wave: number): string {
@@ -80,5 +81,7 @@ ${taskMarkdown('T2', 'node -e "process.stdout.write(\'two\')"', 1)}`);
 });
 async function seedLifecycleRiskDecision(root: string, branch: string): Promise<void> {
   const model = await parseSddBranch(root, branch);
-  await recordLifecycleRiskDecisionProjection(root, evaluateLifecycleRiskDecisionForModel(branch, model));
+  const decision = evaluateLifecycleRiskDecisionForModel(branch, model);
+  await recordLifecycleRiskDecisionProjection(root, decision);
+  await recordLifecycleGraphBundle(root, decision);
 }

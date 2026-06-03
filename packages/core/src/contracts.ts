@@ -74,6 +74,11 @@ export const SCOPED_CONTEXT_HANDOFF_CONTRACT_VERSION = 'sdd-scoped-context-hando
 export const TEST_EVIDENCE_RUN_CONTRACT_VERSION = 'sdd-test-evidence-run-v1';
 export const MODEL_PRODUCED_ARTIFACT_CONTRACT_VERSION = 'sdd-model-produced-artifact-v1';
 export const STAGE_COLLABORATION_RUNTIME_CONTRACT_VERSION = 'phase-9.1-stage-collaboration-runtime-v1';
+export const LIFECYCLE_GRAPH_INSTANCE_CONTRACT_VERSION = 'sdd-lifecycle-graph-instance-v1';
+export const LIFECYCLE_ROUTE_PROJECTION_CONTRACT_VERSION = 'sdd-lifecycle-route-projection-v1';
+export const STAGE_WORK_ORDER_PROJECTION_CONTRACT_VERSION = 'sdd-stage-work-order-projection-v1';
+export const EVIDENCE_SELECTION_PROJECTION_CONTRACT_VERSION = 'sdd-evidence-selection-projection-v1';
+export const DIAGNOSTIC_PROJECTION_CONTRACT_VERSION = 'sdd-diagnostic-projection-v1';
 
 export type RuntimeConfidence = 'high' | 'medium' | 'low';
 export type RuntimeProjectionStaleness = 'fresh' | 'stale' | 'incompatible' | 'unknown';

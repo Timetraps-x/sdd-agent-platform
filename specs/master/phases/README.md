@@ -184,7 +184,8 @@
 | 9.29 | [phase-9.29-advisory-nextintent-status-projection.md](phase-9.29-advisory-nextintent-status-projection.md) | [status](PHASE_STATUS.md) | Advisory NextIntent and Status Projection：nextIntent 作为建议而非强制 gate，并统一 status/instructions/slash/CLI 投影字段 |
 | 9.30 | [phase-9.30-unified-entries-and-real-validation.md](phase-9.30-unified-entries-and-real-validation.md) | [status](PHASE_STATUS.md) | Unified Entries and Real Validation：统一 slash/CLI/instruction do/test/ship 入口，并通过真实 CLI/generated-entry/stage-manager flow 验证 |
 | 9.31 | [phase-9.31-document-hash-boundary-and-metadata-simplification.md](phase-9.31-document-hash-boundary-and-metadata-simplification.md) | [status](PHASE_STATUS.md) | Document Hash Boundary and Metadata Simplification：拆分 raw/normalized/contract hash、accepted dependency edge、current observed state，并简化 Markdown runtime metadata |
-| 9.32 | [phase-9.32-artifact-governance-and-evidence-hygiene.md](phase-9.32-artifact-governance-and-evidence-hygiene.md) | [status](PHASE_STATUS.md) | Artifact Governance and Evidence Hygiene：证据权威分层、PASS command output 默认不生成、test-index artifact 移除/read-model-only、derived/legacy diagnostic ref 不可满足 primary gate |
+| 9.32 | [phase-9.32-risk-lifecycle-active-runtime-contract-p0.md](phase-9.32-risk-lifecycle-active-runtime-contract-p0.md) | [status](PHASE_STATUS.md) | Risk Lifecycle Graph and Active Runtime Contract P0：风险-生命周期 graph、Active Runtime Contract projections、graph-aware status/instructions/doctor、stage-local preflight-first |
+| 9.33 | [phase-9.33-artifact-governance-and-evidence-hygiene.md](phase-9.33-artifact-governance-and-evidence-hygiene.md) | [status](PHASE_STATUS.md) | Artifact Governance and Evidence Hygiene：证据权威分层、PASS command output 默认不生成、test-index artifact 移除/read-model-only、derived/legacy diagnostic ref 不可满足 primary gate |
 
 ## Phase 10
 

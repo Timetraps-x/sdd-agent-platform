@@ -20,10 +20,9 @@ function doctorNextActions(failures: DoctorReport['checks'], warnings: DoctorRep
   const primary = failures[0]?.action ?? warnings[0]?.action;
   if (options.recover) {
     return [
-      primary ?? 'sdd status',
-      'sdd run index rebuild',
-      'sdd status --branch <branch>',
-      'sdd doctor fast --branch <branch>'
+      ...failures.map((check) => check.action).filter((action): action is string => Boolean(action)),
+      ...warnings.map((check) => check.action).filter((action): action is string => Boolean(action)),
+      primary ?? 'sdd status'
     ].filter((item, index, items) => items.indexOf(item) === index);
   }
   if (primary) {

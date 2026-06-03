@@ -17,7 +17,7 @@ const fixedTime = '2026-05-31T00:00:00.000Z';
 test('Phase 9.19 P0 inventory keeps mutable runtime state in SQLite primitives', () => {
   const byKey = new Map(RUNTIME_PROJECTION_P0_INVENTORY.map((item) => [item.key, item]));
 
-  assert.equal(RUNTIME_PROJECTION_P0_INVENTORY.length, 17);
+  assert.equal(RUNTIME_PROJECTION_P0_INVENTORY.length, 22);
   assert.equal(byKey.get('lifecycleDecisions')?.primitive, 'projections:phase8_lifecycle_risk_decision');
   assert.equal(byKey.get('stageRuns')?.primitive, 'projections:phase8_stage_run');
   assert.equal(byKey.get('stageHandoffs')?.primitive, 'projections:phase8_workflow_handoff');
@@ -30,6 +30,11 @@ test('Phase 9.19 P0 inventory keeps mutable runtime state in SQLite primitives',
   assert.equal(byKey.get('truthAlignment')?.primitive, 'projections:phase9_12_truth_alignment');
   assert.equal(byKey.get('nextIntent')?.storage, 'sqlite-projection');
   assert.equal(byKey.get('nextIntent')?.primitive, 'projections:phase9_29_next_intent');
+  assert.equal(byKey.get('lifecycleGraphInstances')?.primitive, 'projections:phase9_lifecycle_graph_instance');
+  assert.equal(byKey.get('lifecycleRoutes')?.primitive, 'projections:phase9_lifecycle_route_projection');
+  assert.equal(byKey.get('stageWorkOrders')?.primitive, 'projections:phase9_stage_work_order_projection');
+  assert.equal(byKey.get('evidenceSelections')?.primitive, 'projections:phase9_evidence_selection_projection');
+  assert.equal(byKey.get('diagnosticProjections')?.primitive, 'projections:phase9_diagnostic_projection');
   assert.equal(RUNTIME_PROJECTION_P0_INVENTORY.every((item) => item.writer === 'runtime'), true);
   assert.equal(RUNTIME_PROJECTION_P0_INVENTORY.every((item) => item.markdownBodyAuthority === false), true);
 });

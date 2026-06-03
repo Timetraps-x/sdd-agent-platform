@@ -1,8 +1,8 @@
-# Phase 9.32 — Artifact Governance and Evidence Hygiene
+# Phase 9.33 — Artifact Governance and Evidence Hygiene
 
 ## 定位
 
-Phase 9.32 承接 Phase 9.31 的 document hash / metadata 边界，进一步收敛并削减 stage evidence、runtime projection、diagnostic payload、derived evidence、manager closure request 与 accepted truth 的产物面。
+Phase 9.33 承接 Phase 9.31 的 document hash / metadata 边界，进一步收敛并削减 stage evidence、runtime projection、diagnostic payload、derived evidence、manager closure request 与 accepted truth 的产物面。
 
 本 phase 的目标不是把低价值产物降权后继续保留，而是该移除的移除：默认不生成 PASS logs、test-index artifacts、capability diagnostic Markdown sections、legacy ref bridge artifacts 和其他 non-load-bearing outputs；仅保留有当前消费者、能改变诊断/决策/审计的最小产物，避免流程假 PASS、重复 evidence 噪音和下游 ship 语义漂移。
 
@@ -13,6 +13,7 @@ Phase 9.32 承接 Phase 9.31 的 document hash / metadata 边界，进一步收�
 - Phase 9.27 Evidence Graph and Selection Pointer Authority。
 - Phase 9.28 Manager, Team, Context, and Capability Contracts。
 - Phase 9.31 Document Hash Boundary and Metadata Simplification。
+- Phase 9.32 Risk Lifecycle Graph and Active Runtime Contract P0：`LifecycleRouteProjection`、`StageWorkOrderProjection`、`EvidenceSelectionProjection`、`DiagnosticProjection` 必须已可被 status/instructions/doctor/gates 消费；否则本 phase 只能做 non-behavioral docs work，不能删除或降权 active evidence writers。
 
 ## 范围
 
@@ -73,7 +74,7 @@ Full stdout/stderr should be persisted only for FAIL, BLOCKED, TIMEOUT, command 
 
 ## Remove-safe implementation order
 
-9.32 不能先删 writer，再补 consumer。落地顺序必须是：
+9.33 不能先删 writer，再补 consumer。落地顺序必须是：
 
 1. 先确认或补齐 runtime read models：test runs、test steps、acceptance maps、selected evidence pointers、diagnostic refs。
 2. 增加 consumer surfaces，让 status/inspect/doctor 读取 read model，而不是依赖 `test-index-*` 或 PASS log artifacts。
@@ -110,7 +111,7 @@ The close decision is valid only when runtime can compute it from:
 Doctor may report:
 
 - root `runs/...` refs in current docs or active evidence lists。
-- `artifacts/...` or `.sdd/runs/<branch>/evidence/artifacts` refs that would be legacy-only under Phase 9.32。
+- `artifacts/...` or `.sdd/runs/<branch>/evidence/artifacts` refs that would be legacy-only under Phase 9.33。
 - PASS logs or `test-index` refs selected as primary evidence。
 - derived evidence selected as primary required evidence。
 - task-level readiness described as feature-level ship readiness。
@@ -119,8 +120,10 @@ Doctor repair may rebuild indexes/projections and produce suggestions, but it mu
 
 ## 交付物
 
-- `../phase9.32-spec.md`。
-- Runtime/code implementation plan after this spec is accepted。
+- `../phase9.33-spec.md`。
+- `../phase9.33-plan.md`。
+- `../phase9.33-tasks.md`。
+- `../phase9.33-validation.md`。
 - Focused tests for evidence role classification, selected evidence read models, diagnostic retention, and gate filtering。
 - Real CLI/stage-flow validation proving the main SDD route does not block after PASS logs/test-index artifacts and unnecessary derived outputs are removed by default。
 

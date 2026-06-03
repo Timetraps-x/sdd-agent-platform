@@ -1,5 +1,6 @@
 import { evaluateLifecycleRiskDecisionForModel, inspectLifecycleRiskDecisionForModel, readLifecycleRiskDecisionProjection, type LifecycleRiskDecision } from '@sdd-agent-platform/core/risk';
 import { getSddInstructions, renderSddInstructions, type SddInstructionPayload } from '@sdd-agent-platform/core/instructions';
+import { readLifecycleActionAuthority, readLifecycleGraphAuthority, recordLifecycleGraphBundle, type LifecycleGraphAuthority } from '@sdd-agent-platform/core/lifecycle-graph';
 import { parseSddBranch, resolveSddContext, type ContextResolverContract } from '@sdd-agent-platform/core/sdd-docs';
 import { resolveWorkflowState } from '@sdd-agent-platform/core/workflow-state';
 type SddStage = 'spec' | 'plan' | 'tasks' | 'verifies' | 'do' | 'test' | 'goal-verify' | 'ship';
@@ -43,7 +44,7 @@ export async function handleStageCloseCommand(projectRoot: string, command: stri
       return { exitCode: 0, output: stageEntryUsage(command) };
     }
     const context = await resolveSddContext(projectRoot, readBranchContext(entryArgs));
-    const payload = stageEntryPayload(command, context);
+    const payload = await stageEntryPayload(projectRoot, command, context);
     return {
       exitCode: 0,
       output: renderTextOrJson(entryArgs, payload, renderStageEntryInstructions)
@@ -78,8 +79,17 @@ export async function handleStageCloseCommand(projectRoot: string, command: stri
       output: wantsJson(rest) ? jsonOutput(payload, rest) : renderBlockedStageClosePayload(payload)
     };
   }
+  const authority = await ensureStageCloseLifecycleAuthority(projectRoot, stage, branch, decision.decision);
+  if (authority.reasons.length > 0) {
+    const payload = stageCloseBlockedPayload(stage, branch, authority.reasons);
+    return {
+      exitCode: 1,
+      output: wantsJson(rest) ? jsonOutput(payload, rest) : renderBlockedStageClosePayload(payload)
+    };
+  }
   const runId = readOption(rest, '--run') ?? undefined;
   const result = await reconcileStageClose(projectRoot, stage, decision.decision, runId);
+  await refreshLifecycleGraphAfterClose(projectRoot, decision.decision, result);
   const payload = stageClosePayload(stage, result);
   return {
     exitCode: payload.stageDecision.status === 'completed' ? 0 : 1,
@@ -97,9 +107,18 @@ function isStageEntry(value: string | undefined): value is typeof ENTRY_STAGES[n
 
 type StageEntryPayload = SddInstructionPayload & {
   context: Pick<ContextResolverContract, 'branch' | 'partition' | 'rawBranch' | 'branchSource' | 'currentGitBranch' | 'workingTreeMatched' | 'specDir'>;
+  runtimeAuthority: {
+    status: LifecycleGraphAuthority['status'];
+    routeStatus: string | null;
+    nextStage: string | null;
+    canonicalCommand: string | null;
+    workOrders: Array<{ stage: string; workOrderId: string; closureCommand: string }>;
+    reasons: string[];
+  };
 };
 
-function stageEntryPayload(stage: typeof ENTRY_STAGES[number], context: ContextResolverContract): StageEntryPayload {
+async function stageEntryPayload(projectRoot: string, stage: typeof ENTRY_STAGES[number], context: ContextResolverContract): Promise<StageEntryPayload> {
+  const authority = await readLifecycleGraphAuthority(projectRoot, { branch: context.partition });
   return {
     ...getSddInstructions(stage),
     context: {
@@ -110,6 +129,18 @@ function stageEntryPayload(stage: typeof ENTRY_STAGES[number], context: ContextR
       currentGitBranch: context.currentGitBranch,
       workingTreeMatched: context.workingTreeMatched,
       specDir: context.specDir
+    },
+    runtimeAuthority: {
+      status: authority.status,
+      routeStatus: authority.route?.payload.status ?? null,
+      nextStage: authority.route?.payload.nextStage ?? null,
+      canonicalCommand: authority.route?.payload.canonicalCommand ?? null,
+      workOrders: authority.workOrders.map((workOrder) => ({
+        stage: workOrder.payload.stage,
+        workOrderId: workOrder.payload.workOrderId,
+        closureCommand: workOrder.payload.closureCommand
+      })),
+      reasons: authority.reasons
     }
   };
 }
@@ -124,7 +155,15 @@ function renderStageEntryInstructions(payload: StageEntryPayload): string {
     `- source=${payload.context.branchSource}`,
     `- spec_dir=${payload.context.specDir}`,
     `- current_git_branch=${payload.context.currentGitBranch ?? 'none'}`,
-    `- working_tree_matched=${payload.context.workingTreeMatched ?? 'unknown'}`
+    `- working_tree_matched=${payload.context.workingTreeMatched ?? 'unknown'}`,
+    '',
+    'Runtime authority:',
+    `- status=${payload.runtimeAuthority.status}`,
+    `- route_status=${payload.runtimeAuthority.routeStatus ?? 'missing'}`,
+    `- next_stage=${payload.runtimeAuthority.nextStage ?? 'none'}`,
+    `- canonical_command=${payload.runtimeAuthority.canonicalCommand ?? 'none'}`,
+    ...payload.runtimeAuthority.workOrders.map((workOrder) => `- work_order=${workOrder.stage}:${workOrder.workOrderId}; closure=${workOrder.closureCommand}`),
+    ...payload.runtimeAuthority.reasons.map((reason) => `- reason=${reason}`)
   ].join('\n');
 }
 
@@ -165,12 +204,56 @@ async function reconcileStageClose(projectRoot: string, stage: CloseStage, decis
   return reconcileShipCollaborationClosure(projectRoot, input);
 }
 
+async function refreshLifecycleGraphAfterClose(projectRoot: string, decision: LifecycleRiskDecision, result: StageCloseResult): Promise<void> {
+  const adjudication = result.adjudication as StageCloseAdjudicationView;
+  const handoff = adjudication.handoffPacket;
+  if (!handoff || handoff.status !== 'proposed') {
+    return;
+  }
+  await recordLifecycleGraphBundle(projectRoot, decision, { generatedAt: handoff.decidedAt ?? handoff.createdAt, activeStage: handoff.toStage as SddStage });
+}
+
+async function ensureStageCloseLifecycleAuthority(projectRoot: string, stage: CloseStage, branch: string, decision: LifecycleRiskDecision): Promise<{ authority: LifecycleGraphAuthority; reasons: string[] }> {
+  let authority = await readLifecycleGraphAuthority(projectRoot, { branch });
+  if (authority.decision && (!authority.graph || !authority.route)) {
+    await recordLifecycleGraphBundle(projectRoot, authority.decision.payload);
+    authority = await readLifecycleGraphAuthority(projectRoot, { branch });
+  }
+  const activeDecision = authority.decision?.payload ?? decision;
+  const action = await readLifecycleActionAuthority(projectRoot, { branch }, stage);
+  const reasons = [...authority.reasons];
+  if (authority.status !== 'fresh') {
+    reasons.push('Stage close requires fresh lifecycle graph authority.');
+  }
+  if (activeDecision.blockedStages.includes(stage) || authority.route?.payload.status === 'blocked') {
+    reasons.push(`Stage ${stage} close is blocked by the active lifecycle graph.`);
+  }
+  if (!activeDecision.requiredStages.includes(stage)) {
+    reasons.push(`Stage ${stage} is skipped by the active lifecycle graph; close is not a legal next action.`);
+  }
+  if (action.action === 'redirect' && action.nextStage) {
+    reasons.push(`Stage ${stage} close is not the current legal lifecycle action; expected ${action.nextStage}. Run ${action.canonicalCommand ?? 'the active lifecycle command'} first.`);
+  } else if (action.action === 'repair') {
+    reasons.push(...action.reasons);
+  } else if (action.action === 'blocked') {
+    reasons.push(...action.reasons);
+  }
+  if (activeDecision.requiredStages.includes(stage) && !authority.workOrders.some((workOrder) => workOrder.payload.stage === stage)) {
+    reasons.push(`Stage ${stage} close requires a StageWorkOrderProjection before reconciliation.`);
+  }
+  return { authority, reasons: uniqueStrings(reasons) };
+}
+
 async function lifecycleDecisionForClose(projectRoot: string, stage: CloseStage, branch: string): Promise<{ decision: LifecycleRiskDecision | null; reasons: string[] }> {
   const model = await parseSddBranch(projectRoot, branch);
   const evaluated = evaluateLifecycleRiskDecisionForModel(branch, model);
   const reconciliationReasons = await truthReconciliationCloseReasons(projectRoot, stage, branch);
   if (reconciliationReasons) {
     return { decision: truthReconciliationLifecycleDecision(evaluated, stage, reconciliationReasons), reasons: [] };
+  }
+  const authority = await readLifecycleGraphAuthority(projectRoot, { branch });
+  if (authority.status === 'fresh' && authority.decision) {
+    return { decision: authority.decision.payload, reasons: authority.route?.payload.routeReason ? [authority.route.payload.routeReason] : authority.reasons };
   }
   if (stage === 'spec') {
     return { decision: evaluated, reasons: [] };
@@ -229,7 +312,7 @@ type StageCloseClosureRefsView = {
 type StageCloseAdjudicationView = {
   health: string;
   stageDecision?: { status: string; health: string } | null;
-  handoffPacket?: { fromStage: string; toStage: string; status: string; requiredInputRefs?: RuntimeRefView[] } | null;
+  handoffPacket?: { fromStage: string; toStage: string; status: string; requiredInputRefs?: RuntimeRefView[]; createdAt?: string; decidedAt?: string } | null;
   closureRefs?: StageCloseClosureRefsView;
 };
 

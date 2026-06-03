@@ -30,7 +30,7 @@ export interface GoalVerifyResultLike {
 }
 
 export interface SingleTaskLoopResultLike {
-  runId: string;
+  runId: string | null;
   taskId: string;
   status: SingleTaskLoopStatus;
   task: SddTask | null;
@@ -91,7 +91,7 @@ export function renderGoalVerifyResult(result: GoalVerifyResultLike): string {
 
 export function renderSingleTaskLoopResult(result: SingleTaskLoopResultLike): string {
   const lines = ['SDD do task result', 'changed'];
-  lines.push(`- run ${result.runId} created or updated for task ${result.taskId}`);
+  lines.push(result.runId ? `- run ${result.runId} created or updated for task ${result.taskId}` : `- no run created for task ${result.taskId}`);
   if (result.acceptedArtifacts.length > 0) {
     lines.push(`- accepted artifacts: ${result.acceptedArtifacts.join(', ')}`);
   }

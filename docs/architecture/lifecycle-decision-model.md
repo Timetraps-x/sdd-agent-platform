@@ -1,12 +1,12 @@
 # Lifecycle Decision Model
 
-本文档是 Phase 1.0 的正式模型与算法交付物。它承载最终 lifecycle decision model、profile routing algorithm、audit record schema 和 Phase 1.1 / 1.2 / 1.7 handoff。
+本文档是 Phase 1.0 的正式模型与算法交付物，并在 Phase 9 中补充为 runtime-owned lifecycle graph contract。它承载 lifecycle decision model、profile routing algorithm、audit record schema、active graph projection 和后续 runtime/status/instruction handoff。
 
 调研过程、Baseline Draft 封存、外部机制分析和 Baseline 对比保留在 `docs/research/lifecycle-decision-model-research.md`。
 
 ## 1. 定位
 
-Lifecycle decision 是平台入口第一层，用于判断当前需求需要多少 SDD。它不是某个 command 的局部 prompt 逻辑，也不是 agent 可以自由选择的执行偏好。
+Lifecycle decision 是平台入口第一层，用于判断当前需求需要多少 SDD，并把风险判定落实为 runtime-owned lifecycle graph。它不是某个 command 的局部 prompt 逻辑，也不是 agent 可以自由选择的执行偏好。
 
 核心目标：
 
@@ -14,6 +14,8 @@ Lifecycle decision 是平台入口第一层，用于判断当前需求需要多�
 - 高风险、影响面不明、架构不确定或验收不清的需求自动升级。
 - 每次路由决策都有可解释、可审计、可恢复的记录。
 - Hard gates 优先于 soft complexity scoring。
+
+Phase 9 之后，`profile` 只是图模板选择输入之一；真正的工作流真相是持久化的 `LifecycleGraphInstance` 和它投影出的 legal next action、handoff、work order、evidence selection、diagnostic surfaces。正确的主路径应让这些投影在用户进入 stage-local 命令前已经存在并随 close/handoff 推进；阻塞后的 repair/redirect 只是异常兜底。
 
 ## 2. Profile 定义
 
@@ -57,14 +59,18 @@ Hard gates 先于 scoring。命中 hard gate 时，profile 只能维持或升级
 
 ```text
 1. collect_signals
-2. evaluate_policy_and_hard_gates
-3. estimate_impact_surface_and_confidence
-4. choose_minimum_profile
-5. apply_soft_complexity_adjustment
-6. evaluate_human_checkpoint_need
-7. emit_decision_record
-8. monitor_escalation_triggers_during_execution
+2. normalize_semantic_risk_dimensions
+3. evaluate_policy_and_hard_gates
+4. estimate_impact_surface_and_confidence
+5. choose_minimum_profile
+6. select_registered_lifecycle_graph_template
+7. instantiate_lifecycle_graph
+8. evaluate_human_checkpoint_need
+9. emit_decision_record_and_active_runtime_contract
+10. monitor_escalation_triggers_during_execution
 ```
+
+The decision is incomplete until runtime persists the graph instance and the projections that stage-local entries consume. A text-only profile recommendation is advisory, not lifecycle authority.
 
 ## 6. Profile routing algorithm
 
@@ -173,6 +179,27 @@ lifecycle_decision:
     source_artifacts: []
 ```
 
+Phase 9 active graph extension:
+
+```yaml
+  graph:
+    template_id: direct | compact | full | research | blocked
+    instance_id: runtime-generated
+    nodes: []
+    edges: []
+    current_node: null
+    required_artifacts_by_node: {}
+    required_handoffs: []
+    skipped_nodes: []
+    blocked_actions: []
+  projections:
+    lifecycle_route_projection_id: null
+    stage_work_order_projection_ids: []
+    evidence_selection_projection_id: null
+    diagnostic_projection_id: null
+```
+
+
 ## 12. Runtime / command ownership
 
 | 内容 | Phase 1.2 runtime record | Phase 1.7 command gate |
@@ -217,7 +244,37 @@ lifecycle_decision:
 - command gate 不应复制 runtime 状态机，只调用或遵循 runtime contract。
 - command gate 遇到 low confidence / hard gate / missing signal 时必须停在 checkpoint 或升级 profile。
 
-## 14. Open gaps for Phase 1.1
+## 14. Phase 9 runtime graph authority update
+
+Phase 9 upgrades this model from profile routing to graph authority:
+
+- LLM/orchestrator extracts intent, ambiguity, candidate risk signals, and user-facing rationale.
+- Specialist agents independently inspect domain evidence, validation feasibility, code/docs impact, and external references.
+- Runtime normalizes signals, applies deterministic policy and hard-gate combinations, selects a registered graph template, instantiates the active graph, persists projections, and computes legal next actions.
+- Humans resolve high-impact, low-confidence, irreversible, external-state, release-sensitive, or policy-conflict checkpoints.
+
+Runtime-owned lifecycle authority also owns blocker classification:
+
+| Blocker class | Runtime decision | LLM / agent role | Command behavior |
+|---|---|---|---|
+| Preventable flow blocker | Detect that writer/progression/read-model authority was missing, stale, or not advanced by the preceding lifecycle flow | Report symptoms and candidate causes; do not treat fallback as normal progress | Fix the upstream writer/progression path; recovery command is fallback only |
+| Necessary safety blocker | Stop when continuing would write invalid truth/evidence/handoff/release state or bypass hard gate/checkpoint | Provide evidence, explanation, or alternatives, but not override | Fail closed before side effects |
+| Fallback recovery blocker | Surface repair when the session is already missing/stale/mismatched/incompatible | Follow the repair/work-order path after runtime exposes it | Return owner/expected/actual/repair without writing normal artifacts |
+
+The active runtime contract has four projections:
+
+| Projection | Purpose |
+|---|---|
+| `LifecycleRouteProjection` | active graph, legal next, blocked actions, earliest missing handoff, repair action |
+| `StageWorkOrderProjection` | workOrderId, target stage/task, required inputs/outputs, artifact schemas, target refs/hashes, closure command |
+| `EvidenceSelectionProjection` | accepted/selected evidence refs, roles, schema versions, stale/rejected/superseded/quarantined refs |
+| `DiagnosticProjection` | blocker type, owner stage, expected/actual state, repair command, legacy/candidate fallback diagnostics |
+
+Status, doctor, generated instructions, and slash commands must consume these projections. They must not recommend `/sdd:tasks gaps`, `/sdd:do`, or any stage-local close when the active lifecycle graph is missing, stale, incompatible, or points to an earlier legal stage.
+
+Stage-local entries are preflight-first. If route/work-order preflight is blocked, the host must not author normal stage evidence, bind a normal run, write canonical Markdown, or guess evidence schema/kind/workOrderId from source code. The preferred fix is to make preceding lifecycle writers, close/handoff progression, and branch-scoped command projection correct enough that preventable blockers do not appear in the normal path.
+
+## 15. Historical open gaps for Phase 1.1
 
 | Gap | 处理建议 |
 |---|---|

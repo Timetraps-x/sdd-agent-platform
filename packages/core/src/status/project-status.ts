@@ -9,13 +9,14 @@ import { readRunState } from '../run-state/run-state.js';
 import { listAgentExecutionRecords, listTeamSessionRecords } from '../execution/agent-execution-records.js';
 import { listResidentWorkerRuntimes } from '../execution/resident-worker.js';
 import { runDocumentStaleReasons } from '../workflow-state/resolve-task-run.js';
-import { resolveWorkflowState, workflowNextIntent, type WorkflowLatestTaskRun, type WorkflowNextIntent } from '../workflow-state/resolve.js';
+import { commandBundleForRuntimeStage, resolveWorkflowState, workflowNextIntent, type WorkflowLatestTaskRun, type WorkflowNextIntent } from '../workflow-state/resolve.js';
 import type { WorkflowAffectedFileConflict } from '../workflow-state/affected-file-conflicts.js';
 import type { WorkflowDependencyBlocker } from '../workflow-state/dependencies.js';
 import type { LatestEligibleRunSelection } from '../workflow-state/latest-eligible-run.js';
 import { buildTaskRiskProfile } from '../task-risk-profile.js';
 import { listRuntimeProjections } from '../storage/runtime-store.js';
 import { inspectLifecycleRiskDecisionForModel, type LifecycleRiskConsumerDiagnostic } from '../risk.js';
+import { readLifecycleGraphAuthority, type LifecycleGraphAuthority, type LifecycleRouteProjection } from '../lifecycle-graph.js';
 import { inspectWorkflowStageHandoff, type WorkflowStageHandoffDiagnostic } from '../stage-runtime.js';
 import { inspectContextOffloadRuntime, type ContextRuntimeDiagnostic } from '../context-offload.js';
 import { inspectFullStageChain, inspectSpecCollaborationHealth, type FullStageChainDiagnostic, type SpecCollaborationHealthDiagnostic } from '../stage-collaboration.js';
@@ -188,6 +189,7 @@ export interface ProjectStatus {
   contextRuntime: ContextRuntimeDiagnostic;
   subagentDispatches: SubagentDispatchDiagnostic;
   lifecycleRisk: LifecycleRiskConsumerDiagnostic;
+  lifecycleGraphAuthority: LifecycleGraphAuthority;
   capabilityHealth: CapabilityHealthProjection;
   workflowHandoff: WorkflowStageHandoffDiagnostic;
   specCollaborationHealth: SpecCollaborationHealthProjection;
@@ -251,6 +253,7 @@ export async function getProjectStatus(projectRoot: string, options: { branch?: 
   const taskRisk = summarizeTaskRisk(workflow.model.tasks);
   const tokenProjection = await inspectTokenRuntimeProjection(projectRoot);
   const lifecycleRisk = await inspectLifecycleRiskDecisionForModel(projectRoot, workflow.branch, workflow.model);
+  const lifecycleGraphAuthority = await readLifecycleGraphAuthority(projectRoot, { branch: workflow.branch });
   const workflowHandoff = await inspectWorkflowStageHandoff(projectRoot, workflow.branch);
   const contextRuntime = await inspectContextOffloadRuntime(projectRoot, workflow.branch);
   const subagentDispatches = await inspectSubagentDispatches(projectRoot, workflow.branch);
@@ -261,7 +264,7 @@ export async function getProjectStatus(projectRoot: string, options: { branch?: 
   const specCollaborationHealth = await inspectSpecCollaborationHealth(projectRoot, workflow.branch);
   const fullStageChain = await inspectFullStageChain(projectRoot, workflow.branch);
   const runtimeProjectionP0 = await inspectRuntimeProjectionP0(projectRoot, workflow.branch);
-  const nextIntent = resolveProjectStatusNextIntent(workflow.branch, workflow.nextIntent, fullStageChain, workflowHandoff, workflow.truthReconciliation);
+  const nextIntent = resolveProjectStatusNextIntent(workflow.branch, workflow.nextIntent, fullStageChain, workflowHandoff, workflow.truthReconciliation, lifecycleGraphAuthority);
 
   return {
     branch: workflow.branch,
@@ -284,6 +287,7 @@ export async function getProjectStatus(projectRoot: string, options: { branch?: 
     contextRuntime,
     subagentDispatches,
     lifecycleRisk,
+    lifecycleGraphAuthority,
     workflowHandoff,
     capabilityHealth,
     gaps: workflow.visibleGaps,
@@ -302,10 +306,17 @@ export function resolveProjectStatusNextIntent(
   workflowIntent: WorkflowNextIntent,
   fullStageChain: Pick<FullStageChainDiagnostic, 'finalHealth'>,
   workflowHandoff?: Pick<WorkflowStageHandoffDiagnostic, 'status' | 'latestHandoff' | 'latestStageRun'>,
-  truthReconciliation?: TruthReconciliationDecision | null
+  truthReconciliation?: TruthReconciliationDecision | null,
+  lifecycleGraphAuthority?: Pick<LifecycleGraphAuthority, 'status' | 'route' | 'reasons'>
 ): WorkflowNextIntent {
   if (truthReconciliation) {
     return truthReconciliation.nextIntent;
+  }
+  if (lifecycleGraphAuthority && lifecycleGraphAuthority.status !== 'fresh') {
+    return lifecycleAuthorityRepairNextIntent(branch, lifecycleGraphAuthority.reasons);
+  }
+  if (lifecycleGraphAuthority?.route?.payload) {
+    return lifecycleRouteNextIntent(branch, lifecycleGraphAuthority.route.payload);
   }
   if (fullStageChain.finalHealth === 'ship_ready') {
     return workflowNextIntent('ship', 'workflow_complete', `sdd status --branch ${branch} --json`, 'Active Phase 9 stage chain is closed through ship_ready; inspect status only after accepted evidence changes.', null, {
@@ -318,6 +329,58 @@ export function resolveProjectStatusNextIntent(
     return workflowNextIntent('ship', 'ship_readiness', `sdd ship close --branch ${branch} --compact-json`, 'Goal verification and truthAlignment are ready; close ship readiness with ship-stage evidence.', null);
   }
   return intraBundleHandoffNextIntent(branch, workflowHandoff) ?? workflowIntent;
+}
+
+function lifecycleRouteNextIntent(branch: string, route: LifecycleRouteProjection): WorkflowNextIntent {
+  if (route.status === 'complete' || !route.targetRuntimeStage || !route.canonicalCommand) {
+    return workflowNextIntent('ship', 'workflow_complete', `sdd status --branch ${branch} --json`, route.routeReason, null, {
+      targetRuntimeStage: 'ship',
+      displayCommand: `/sdd status --branch ${branch} --json`,
+      evidenceSurface: route.evidenceSurface
+    });
+  }
+  if (route.status === 'blocked') {
+    return workflowNextIntent('spec', 'repair_failure', route.canonicalCommand, route.routeReason, route.routeReason, {
+      targetRuntimeStage: 'spec',
+      displayCommand: route.displayCommand ?? route.canonicalCommand,
+      stopReasons: [route.routeReason],
+      evidenceSurface: route.evidenceSurface
+    });
+  }
+  return workflowNextIntent(commandBundleForRuntimeStage(route.targetRuntimeStage), lifecycleRouteIntent(route.targetRuntimeStage), route.canonicalCommand, route.routeReason, null, {
+    targetRuntimeStage: route.targetRuntimeStage,
+    displayCommand: route.displayCommand ?? route.canonicalCommand,
+    evidenceSurface: route.evidenceSurface
+  });
+}
+
+function lifecycleAuthorityRepairNextIntent(branch: string, reasons: string[]): WorkflowNextIntent {
+  const command = `sdd lifecycle decide --branch ${branch} --json`;
+  return workflowNextIntent('spec', 'repair_failure', command, 'Lifecycle graph authority is required before recommending stage-local workflow movement.', reasons[0] ?? 'Lifecycle graph authority projection is missing.', {
+    targetRuntimeStage: 'spec',
+    displayCommand: command,
+    stopReasons: reasons,
+    evidenceSurface: ['phase9_lifecycle_graph_instance', 'phase9_lifecycle_route_projection']
+  });
+}
+
+function lifecycleRouteIntent(stage: LifecycleRouteProjection['targetRuntimeStage']): WorkflowNextIntent['intent'] {
+  if (stage === 'verifies') {
+    return 'run_verifies';
+  }
+  if (stage === 'goal-verify') {
+    return 'run_goal_verify';
+  }
+  if (stage === 'ship') {
+    return 'ship_readiness';
+  }
+  if (stage === 'do') {
+    return 'continue_do';
+  }
+  if (stage === 'test') {
+    return 'run_task_validation';
+  }
+  return stage === 'spec' ? 'start_spec' : 'inspect_task';
 }
 
 function intraBundleHandoffNextIntent(branch: string, workflowHandoff?: Pick<WorkflowStageHandoffDiagnostic, 'status' | 'latestHandoff' | 'latestStageRun'>): WorkflowNextIntent | null {

@@ -65,6 +65,7 @@ export async function doctor(projectRoot: string, options: { allRuns?: boolean; 
   const statusSnapshot = await readDoctorProjectStatus(projectRoot, options.branch ?? undefined);
   checks.push(...inspectContextTokenRuntime(statusSnapshot));
   checks.push(...inspectLifecycleRiskRuntime(statusSnapshot));
+  checks.push(...inspectLifecycleGraphAuthorityRuntime(statusSnapshot));
   checks.push(...inspectWorkflowHandoffRuntime(statusSnapshot));
   checks.push(...inspectContextOffloadRuntime(statusSnapshot));
   checks.push(...inspectSubagentDispatchRuntime(statusSnapshot));
@@ -251,6 +252,9 @@ function doctorRepairPayload(payload: unknown): Record<string, unknown> {
 }
 
 function doctorRepairCommands(branchSlug: string, check: DoctorCheck): string[] {
+  if (check.check === 'lifecycle_graph_authority') {
+    return check.action ? [check.action] : [`sdd lifecycle decide --branch ${branchSlug} --json`];
+  }
   if (check.check === 'ai_entry_projection') {
     return ['sdd update'];
   }
@@ -321,6 +325,23 @@ function inspectLifecycleRiskRuntime(snapshot: DoctorProjectStatusSnapshot): Doc
     check: 'lifecycle_risk_decision',
     message: `status=${risk.status} profile=${risk.profile ?? 'none'} approval=${risk.approvalPolicy ?? 'none'} input=${risk.inputHash ?? 'none'} expected=${risk.expectedInputHash}`,
     action: risk.status === 'fresh' ? undefined : `sdd status --branch ${snapshot.status.branch} --compact-json`
+  }];
+}
+
+function inspectLifecycleGraphAuthorityRuntime(snapshot: DoctorProjectStatusSnapshot): DoctorCheck[] {
+  if (!snapshot.status) {
+    return unavailableRuntimeCheck('lifecycle_graph_authority', 'lifecycle graph authority', snapshot.error);
+  }
+  const authority = snapshot.status.lifecycleGraphAuthority;
+  const blockingDiagnostic = authority.diagnostics.find((diagnostic) => diagnostic.payload.severity === 'blocking');
+  const action = blockingDiagnostic?.payload.recommendedCommand ?? `sdd lifecycle decide --branch ${snapshot.status.branch} --json`;
+  return [{
+    level: blockingDiagnostic ? 'FAIL' : authority.status === 'fresh' ? 'PASS' : 'WARN',
+    check: 'lifecycle_graph_authority',
+    message: blockingDiagnostic
+      ? `${blockingDiagnostic.payload.kind}: ${blockingDiagnostic.payload.message} expected=${blockingDiagnostic.payload.expected} actual=${blockingDiagnostic.payload.actual}`
+      : `status=${authority.status} route=${authority.route?.payload.status ?? 'missing'} graph=${authority.graph?.id ?? 'missing'}`,
+    action: authority.status === 'fresh' && !blockingDiagnostic ? undefined : action
   }];
 }
 

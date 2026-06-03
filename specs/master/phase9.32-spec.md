@@ -1,111 +1,155 @@
-# Phase 9.32 Spec — Artifact Governance and Evidence Hygiene
+# Phase 9.32 Spec — Risk Lifecycle Graph and Active Runtime Contract P0
 
 ## Goal
 
-Make stage evidence consumable without generating, retaining, or promoting low-value artifacts, derived summaries, legacy refs, or manager recommendations as gate truth.
+Implement the P0-0 risk-to-lifecycle graph authority repair so SDD workflow legality, status next action, stage handoff, work order schemas, evidence selection, and doctor recovery all come from one runtime-owned active contract.
 
-Phase 9.32 keeps the normal SDD flow unblocked by preserving useful review/context/manager evidence, while removing default PASS logs, test-index artifacts, capability diagnostic sections, legacy ref bridge artifacts, and other non-load-bearing outputs from the active evidence path. Diagnostic/projection data should exist only when a current consumer needs it and only in the smallest sufficient form.
+The primary success criterion is that normal lifecycle execution produces the correct active authority, legal next stage, handoff, and work order before users reach stage-local entries. Blocking and redirect output are fallback recovery surfaces for missing, stale, mismatched, or unsafe states; they are not the main mechanism for driving the workflow.
+
+This phase is not a UX cleanup and not a local `status` bug fix. It repairs the authority split where runtime enforces strict lifecycle/stage gates, while generated AI entries, status, doctor, and instructions still recommend or author work from Markdown/document heuristics.
 
 ## Problem
 
-Phase 9.31 fixed document hash and metadata authority, but real project evidence shows another authority ambiguity:
+Real SDD/LLM validation exposed a deadlock pattern:
 
 ```text
-root runs summary / legacy artifacts / runtime-only payloads / derived coverage / manager closure
-  -> all look like formal evidence
-  -> downstream gate or human reader may treat the wrong surface as accepted truth
-  -> command PASS, duplicate latest artifacts, or partial task readiness can mask stale or incomplete validation
+/sdd:spec writes spec.md
+  -> lifecycle decision is printed or text-only, but active graph projection is missing
+  -> status recommends /sdd:tasks gaps or /sdd:do from document gaps / task state
+  -> LLM authors tasks/do evidence before runtime route legality is known
+  -> stage close/runtime route rejects missing lifecycle projection or handoff
+  -> doctor suggests generic recovery such as bare run create
+  -> workflow accumulates normal-looking evidence that cannot be accepted
 ```
 
-The issue is not that every artifact is useless. Review, context, and manager artifacts often contain important professional judgment. The issue is that the runtime must remove non-load-bearing outputs by default and encode which remaining artifacts are authoritative, diagnostic, derived, or advisory.
+The core failure is that the runtime and the AI-facing surfaces do not share the same authority surface. Runtime has strict gates, but the host receives advisory next steps and hidden schemas instead of a stage work order. A correct 9.32 implementation reduces how often users encounter blockers by making the preceding writer/progression/read-model flow correct; blocker-specific repair is only the fallback when that flow is missing, stale, mismatched, or unsafe.
 
 ## Required model
 
-Phase 9.32 separates seven evidence roles and adds three runtime contracts that make removal safe:
+Phase 9.32 upgrades lifecycle decision from profile routing to graph authority:
 
-| Role | Meaning | Gate use |
-|---|---|---|
-| accepted truth | SQLite close record, accepted edge, gate state, selected evidence pointer | authoritative |
-| primary stage evidence | selected `.sdd/runs/<branch>/<stage>/*.md` evidence with frontmatter contract | may satisfy gate |
-| reasoning / handoff evidence | context, review, manager closure request, collaboration contract | supports closure only |
-| runtime projection | test runs/steps, capability health, status read model when currently consumed | status/doctor/read model only; do not create standalone artifacts |
-| diagnostic payload | failed command output, blocked gap details, repair diagnostics | diagnosis/rework only; retain only while useful |
-| derived evidence | acceptance coverage summary, command summary, cache/profile/context package | remove by default unless a consumer needs the summary; cannot replace primary evidence |
-| legacy diagnostic ref | root `runs/...`, `artifacts/...`, old evidence/artifacts refs | report only; no bridge artifact |
+```text
+semantic risk signals
+  -> CompositeRiskDecision
+  -> registered LifecycleGraphTemplate
+  -> persisted LifecycleGraphInstance
+  -> Active Runtime Contract projections
+  -> status / instructions / slash / doctor / router / stage-local preflight
+```
 
-Runtime contracts:
-
-| Contract | Purpose | Required consumer |
-|---|---|---|
-| Evidence Role Contract | Classifies every selected or reported ref as primary, reasoning, projection, diagnostic, derived, or legacy | gate, doctor, status |
-| Selected Evidence Read Contract | Exposes the current runtime-selected primary evidence set without scanning `.sdd/runs` | status, inspect, ship gate, AI instructions |
-| Diagnostic Retention Contract | Defines when diagnostic payloads are written, queried, and pruned/ignored | test inspect, doctor, repair/rework |
+`profile` is not enough. `direct`, `compact`, `full`, `research`, and `blocked` select registered graph templates. The active graph instance declares required, skipped, blocked, and optional nodes; legal next actions; required handoffs; required artifact kinds; stale propagation edges; and repair actions.
 
 ## Functional requirements
 
-1. Keep `.sdd/runs/<branch>/<stage>/*.md` as the only active stage evidence Markdown surface.
-2. Treat root `runs/...`, `artifacts/...`, and `.sdd/runs/<branch>/evidence/artifacts/...` as legacy diagnostic refs unless an explicit migration action re-authors canonical evidence.
-3. Gate checks must consume runtime-selected accepted evidence sets / selection pointers, not directory scans, latest-written files, legacy fallback, or any PASS artifact.
-4. Derived evidence must not satisfy primary required evidence obligations.
-5. PASS command output must not be materialized by default, including as stage evidence, runtime-only pseudo artifact, or selected evidence ref.
-6. FAIL, BLOCKED, TIMEOUT, command error, truncation, unsafe cache, and explicit output-as-evidence validations may keep full diagnostic payloads, but only while they are needed for diagnosis/rework.
-7. `test-index-*` artifacts must be removed from the evidence path; expose test indexes only as runtime read models when a CLI/API consumer requires them.
-8. Capability classification must be surfaced through status, doctor, or runtime projection only when needed, not embedded into validation Markdown as acceptance proof.
-9. Manager closure artifacts remain valid reasoning and closure-request artifacts, but they cannot close a stage without runtime-computable accepted evidence and gate state.
-10. Goal/ship outputs must distinguish task-level readiness from feature-level ship readiness.
-11. Doctor may report unsafe artifact authority usage, but repair must not promote legacy/derived/diagnostic refs to accepted truth.
-12. Status/inspect surfaces must expose the runtime-selected primary evidence set so users and AI do not need to infer truth from raw `.sdd/runs` files.
-13. Diagnostic payloads must have explicit lifecycle rules: write on FAIL/BLOCKED/TIMEOUT/error/truncation/unsafe-cache/output-as-evidence, query through inspect/doctor, and never become primary evidence by retention alone.
+1. `/sdd` and `/sdd:spec` must create or refresh a branch-scoped lifecycle graph instance whenever they create or refresh `LifecycleRiskDecision`.
+2. Text-only `sdd lifecycle decide --from-text` output must not be treated as active lifecycle authority unless it also persists a branch-scoped graph projection through an explicit branch/context path.
+3. Lifecycle writers must materialize the route, required stage work orders, evidence selection, and diagnostics together so downstream stage-local entries do not discover ordinary projection gaps later.
+4. Stage close, handoff, and accepted evidence updates must advance or recompute the active graph's current node before status/instructions/router recommend the next stage.
+5. Stage-local entries must read active route/work-order authority before authoring normal artifacts. Missing, stale, incompatible, or illegal authority must prevent side-effect writes, but the first design goal is to avoid those states through the preceding lifecycle flow.
+6. `status`, `instructions`, slash command output, doctor, router, and close paths must consume `LifecycleRouteProjection` for legal next actions.
+7. Document gaps must be interpreted through the active graph: a missing `plan.md` blocks only if `plan` is required by the graph.
+8. `StageWorkOrderProjection` must expose `workOrderId`, target stage/task, required input refs, required output kinds, artifact schemas, target refs/hashes, selected agents/materials, and closure command.
+9. Generated instructions and `.claude/commands/sdd/*.md` must call preflight/work-order before asking the host to write canonical Markdown or evidence.
+10. `EvidenceSelectionProjection` must expose selected/accepted evidence roles and prevent raw latest, candidate fallback, derived summaries, and diagnostic refs from satisfying primary gates.
+11. `DiagnosticProjection` must expose blocker type, owner stage, expected/actual state, repair command, and legacy/candidate fallback information.
+12. Doctor recovery must be blocker-specific and must not recommend bare `sdd run create` for lifecycle graph/projection repair.
+13. Runtime must not author normal Markdown artifacts such as `verify.md`; any repair/scaffold path must be explicitly classified and not presented as normal stage output.
+14. Hash and schema comparisons used by the projections must be canonical and visible enough to avoid false mismatch from casing or hidden filename conventions.
 
-## PASS command output policy
+## Composite risk signal v1
 
-For successful commands, do not persist full command output by default. If auditability requires a record, persist only compact metadata in runtime tables/read models:
+The graph decision must support these risk dimensions as first-class structured inputs:
 
-- command identity and argv/shell。
-- status, exit code, signal。
-- duration, timeout/truncation flags。
-- cache status/key/unsafe reasons。
-- stdout/stderr digest and byte counts。
+| Signal | Effect examples |
+|---|---|
+| `data_metric_correctness` | metric/aggregation correctness may require full spec/plan/verifies |
+| `aggregation_query` | SQL/query complexity may require validation oracle and reviewer evidence |
+| `business_rule_semantics` | unclear business rule blocks direct path and may require spec/plan |
+| `ui_backend_contract` | UI/API coupling requires contract and validation handoff |
+| `api_contract` | API shape/compatibility gates require full lifecycle unless explicitly scoped |
+| `database_schema` | schema/migration/data-loss risk requires full lifecycle and human checkpoint |
+| `state_transition` | state machine/concurrency/recovery risk requires full lifecycle |
+| `security_or_permission` | auth/security/permission risk requires full lifecycle and human oversight |
+| `external_system_dependency` | external unknowns route to research or blocked |
+| `validation_oracle_unclear` | unclear validation blocks do/test until verifies are accepted |
+| `irreversible_or_external_side_effect` | external/release/irreversible actions require human checkpoint |
+| `multi_module_or_cross_layer` | broad blast radius upgrades to compact/full based on confidence |
 
-Do not create a PASS log artifact or runtime-only pseudo artifact unless the validation contract explicitly declares output text as primary evidence. Persist full stdout/stderr only when it changes the decision: failure, blocker, timeout, error, truncation, unsafe cache, or explicit output-as-evidence.
+Each signal records source, confidence, evidence refs, policy effect, and whether human approval is required.
 
-## Remove-safe implementation order
+## Active Runtime Contract projections
 
-Do not delete existing writers first. Phase 9.32 must land in this order:
+| Projection | Authority | Required consumers |
+|---|---|---|
+| `LifecycleRouteProjection` | active graph id/template/version, current node, legal next actions, blocked actions, earliest missing handoff, skipped nodes, repair action | status, instructions, slash commands, router, close, doctor |
+| `StageWorkOrderProjection` | work order, schemas, refs, required outputs, closure command | stage-local commands, generated instructions, stage managers |
+| `EvidenceSelectionProjection` | accepted/selected evidence refs and roles | gates, ship, status, inspect, doctor |
+| `DiagnosticProjection` | blocker-specific repair context | doctor, status verbose, repair UX |
 
-1. Add or confirm runtime read models for test runs, test steps, acceptance maps, selected evidence pointers, and diagnostic refs.
-2. Add consumer surfaces that read those models instead of `test-index-*` or PASS log artifacts.
-3. Filter gate selection so derived, diagnostic, legacy, PASS-log, and index refs cannot satisfy primary evidence obligations.
-4. Stop adding PASS logs and `test-index-*` artifacts to selected evidence, handoff refs, gate outcomes, and result indexes.
-5. Remove default PASS log and `test-index-*` artifact writes after real do/test/goal-verify/ship validation proves the flow still has inspectable evidence and diagnostics.
+These projections are runtime read models over SQLite truth. They may expose compact JSON for AI/host consumption, but they do not make Markdown authoritative.
 
-## Consumer lookup surfaces
+## Blocker taxonomy and precedence
 
-After removal-first cleanup, consumers should use runtime-backed commands/projections instead of raw artifact scans:
+Phase 9.32 distinguishes three blocker classes:
 
-- status: current stage, gate state, selected primary evidence summary, blocker/gap summary.
-- test inspect: test runs, steps, acceptance mapping, diagnostic payload refs, retained failure output.
-- evidence selected / equivalent inspect projection: selected primary evidence by branch/stage/task/validation unit.
-- doctor: legacy refs, derived-as-primary misuse, diagnostic bloat, and unsafe repair suggestions.
+| Class | Meaning | Required behavior |
+|---|---|---|
+| Preventable flow blocker | The active authority, graph progression, route, work order, branch-scoped command, or evidence read model was not produced or advanced by the preceding lifecycle flow | Fix the writer/progression/read-model path so normal execution does not hit the blocker; repair output is a fallback only |
+| Necessary safety blocker | Continuing would write invalid runtime truth, evidence, handoff, close result, release/readiness state, or would bypass a risk/human checkpoint | Fail closed before side effects and expose owner/expected/actual/repair context |
+| Fallback recovery blocker | The user has already reached a missing, stale, mismatched, or incompatible state | Provide blocker-specific repair or redirect, but do not treat it as the normal workflow driver |
 
-Raw `.sdd/runs/<branch>/<stage>/*.md` remains navigable evidence storage, but it is not the source of truth for what is currently accepted.
+A command that only improves the blocked-state message is insufficient unless it also reduces the preventable blocker at its source. Conversely, a necessary safety blocker must not be removed merely to improve flow continuity.
+
+## Lifecycle graph contract
+
+`LifecycleGraphTemplate` is platform capability. `LifecycleGraphInstance` is runtime truth.
+
+Minimum graph fields:
+
+- `graphId`
+- `templateId`
+- `decisionRef`
+- `branch` / partition
+- `nodes[]` with `id`, `state`, `requiredArtifacts`, `closurePredicates`
+- `edges[]` with `from`, `to`, `consumes`, `stalePolicy`
+- `currentNode`
+- `legalNextActions[]`
+- `blockedActions[]`
+- `requiredHandoffs[]`
+- `skippedNodes[]`
+- `repairAction`
+
+A skipped node is not a document gap. A blocked node may produce diagnostics but not accepted downstream artifacts.
+
+## Stage-local preflight protocol
+
+All stage-local entries use this order:
+
+1. Resolve branch/task/user target.
+2. Read `LifecycleRouteProjection` and the stage work order for the active graph.
+3. If the graph is missing/stale/incompatible, return fallback recovery without writing normal artifacts or normal run/evidence state.
+4. If the target stage is not the current legal stage, return the active route and work order for the legal stage without writing side effects.
+5. Author artifacts only after the requested stage is legal, the work order is available, and schemas are visible.
+6. Register/reconcile evidence.
+7. Close through runtime predicates.
+8. Emit handoff and advance or recompute the next legal action before the next status/instruction recommendation.
 
 ## Non-goals
 
-- No deletion of useful manager/review/context reasoning contracts; redundant closure Markdown may be removed or merged when runtime close records preserve the decision semantics.
-- No runtime-authored Markdown evidence.
-- No automatic old-project migration.
-- No doctor repair that accepts stale truth or rewrites evidence refs.
-- No root `runs/` active evidence path.
-- No compatibility shim that lets legacy refs satisfy new primary evidence obligations.
+- No broad evidence cleanup beyond what P0 graph authority needs.
+- No new compatibility shim that lets missing lifecycle graph fall back to document gaps.
+- No hidden LLM source-code lookup for schemas or work order ids.
+- No automatic promotion of legacy/candidate evidence.
+- No runtime-authored normal Markdown deliverables.
+- No release/publish/external-state action.
 
 ## Acceptance
 
-- PASS logs are not generated by default and do not appear as selected primary evidence.
-- Failure/blocker command output remains available only as scoped diagnostic payload through runtime inspect/doctor surfaces.
-- `test-index-*` artifacts are removed from gate-required evidence lists, handoff refs, result indexes, and default artifact writes; equivalent data is exposed only as runtime read models when needed.
-- Derived evidence cannot satisfy primary required artifacts without selected primary backing evidence.
-- Root `runs/...` and legacy `artifacts/...` refs are reported as diagnostics, not accepted through fallback or bridge artifacts.
-- Manager closure requests continue to support stage close, but runtime close remains the only workflow truth.
-- Real do/test/goal-verify/ship validation proves the SDD flow does not stall after suppressing low-value PASS artifacts and removing default index/log writes.
-- Users and AI can still locate selected primary evidence and retained diagnostics through documented runtime-backed surfaces.
+- A new `/sdd` or `/sdd:spec` flow persists lifecycle decision and active graph before recommending the next stage.
+- Normal stage flow advances the active graph/current node through accepted close and handoff state, reducing stage-local blockers without relying on redirect as the normal path.
+- `status` cannot recommend a stage-local command that runtime would reject for missing lifecycle graph, missing work order, wrong current stage, or missing handoff.
+- `compact` and `full` differ by graph semantics, not by scattered `plan.md` heuristics.
+- Stage-local entries do not write normal evidence or normal runs when preflight is blocked.
+- Work order JSON exposes all schema/ref/workOrderId fields needed by LLM/stage managers before authoring begins.
+- Doctor explains lifecycle/work-order/evidence blockers with owner stage and repair command as fallback recovery, not as the primary workflow driver.
+- Real LLM or generated-entry stage-flow validation proves the host can follow the normal route without source-code lookup and with fewer preventable blockers.

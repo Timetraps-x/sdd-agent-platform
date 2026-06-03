@@ -40,7 +40,7 @@ export interface SingleTaskLoopOptions {
 }
 
 export interface SingleTaskLoopResult {
-  runId: string;
+  runId: string | null;
   taskId: string;
   status: SingleTaskLoopStatus;
   task: SddTask | null;
@@ -58,6 +58,22 @@ export async function runSingleTaskLoop(projectRoot: string, options: SingleTask
   const routeDecision = await routeSddTask(projectRoot, { taskId: options.taskId, branch, teamModeEnabled: options.teamModeEnabled, teamModeActivation: options.teamModeActivation, approved: options.approved });
   const taskId = routeDecision.taskId;
   const inspected = inspectSddTask(model, taskId);
+  if (routeDecision.blockedReason || routeDecision.toolPermission?.policy === 'deny' || !inspected.task || inspected.gaps.some((gap) => gap.severity === 'blocking')) {
+    const routeGap = routeDecision.blockedReason ? [taskGap(taskId, 'agent_router', routeDecision.blockedReason, routeDecision.nextAction)] : [];
+    const toolPermissionGap = routeDecision.toolPermission?.policy === 'deny' ? [taskGap(taskId, 'tool_permission', 'Agent router denied required tool permission for this task.', 'Change task scope, tool policy, or route through a permitted profile before execution.')] : [];
+    const allGaps = [...routeGap, ...toolPermissionGap, ...inspected.gaps];
+    return {
+      runId: null,
+      taskId: taskId,
+      status: 'blocked',
+      task: inspected.task,
+      gaps: allGaps,
+      requiredArtifacts: [],
+      acceptedArtifacts: [],
+      routeDecision,
+      message: 'Task loop blocked by preflight before creating or updating a run.'
+    };
+  }
   const runState = options.runId ? await readRunState(projectRoot, options.runId) : await createRun(projectRoot);
   const boundRunState = await bindRunStateToTask(projectRoot, runState, context, model, inspected.task ?? null, taskId);
   const runId = boundRunState.runId;
@@ -97,45 +113,6 @@ export async function runSingleTaskLoop(projectRoot: string, options: SingleTask
     return stageEvidenceResult;
   }
 
-  if (routeDecision.blockedReason || routeDecision.toolPermission?.policy === 'deny' || !inspected.task || inspected.gaps.some((gap) => gap.severity === 'blocking')) {
-    const routeGap = routeDecision.blockedReason ? [taskGap(taskId, 'agent_router', routeDecision.blockedReason, routeDecision.nextAction)] : [];
-    const toolPermissionGap = routeDecision.toolPermission?.policy === 'deny' ? [taskGap(taskId, 'tool_permission', 'Agent router denied required tool permission for this task.', 'Change task scope, tool policy, or route through a permitted profile before execution.')] : [];
-    const allGaps = [...routeGap, ...toolPermissionGap, ...inspected.gaps];
-    await persistLoopState(projectRoot, runId, {
-      status: 'blocked',
-      phase: 'do',
-      taskId: taskId,
-      taskState: buildRuntimeTaskState(inspected.task, 'blocked', 'blocked', allGaps, []),
-      validationStatus: 'blocked',
-      artifacts: []
-    });
-    await appendEvent(projectRoot, runId, {
-      event: 'gap_detected',
-      runId,
-      summary: `Task ${taskId} is blocked before implementation.`,
-      data: { gaps: allGaps, routeDecision }
-    });
-    await writeAgentExecutionRecord(projectRoot, buildAgentExecutionRecord({
-      runId,
-      taskId: taskId,
-      agent: 'orchestrator',
-      route: routeDecision,
-      status: 'blocked',
-      delegationId: `P-${taskId}-router-001`,
-      evidenceSummary: `Task loop blocked before implementation by router preflight or task gaps with ${allGaps.length} issue(s).`
-    }));
-    return {
-      runId,
-      taskId: taskId,
-      status: 'blocked',
-      task: inspected.task,
-      gaps: allGaps,
-      requiredArtifacts: [],
-      acceptedArtifacts: [],
-      routeDecision,
-      message: 'Task loop blocked before implementation by router preflight or task gaps.'
-    };
-  }
 
   await appendEvent(projectRoot, runId, {
     event: 'task_selected',

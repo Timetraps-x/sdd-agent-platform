@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { evaluateLifecycleDecisionGate, recordLifecycleDecision } from '@sdd-agent-platform/core/lifecycle';
 import { renderLifecycleDecisionGate } from '@sdd-agent-platform/core/lifecycle';
 import { extractLifecycleRiskSignalsFromText, type LifecycleDecisionSignals, type LifecycleRiskGateExtraction } from '@sdd-agent-platform/core/lifecycle';
-import { parseSddBranch } from '@sdd-agent-platform/core/sdd-docs';
-import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '@sdd-agent-platform/core/risk';
+import { evaluateLifecycleRiskDecision, recordLifecycleRiskDecisionProjection, type CodingRiskSignal } from '@sdd-agent-platform/core/risk';
+import { recordLifecycleGraphBundle } from '@sdd-agent-platform/core/lifecycle-graph';
 import { readOption, readRepeatedOptions } from '../options.js';
 import { renderLifecycleRiskExtraction } from '../renderers/lifecycle.js';
 
@@ -31,23 +31,64 @@ export async function handleLifecycleCommand(projectRoot: string, command: strin
   if (runId) {
     await recordLifecycleDecision(projectRoot, runId, result.record);
   }
-  const lifecycleRiskProjection = branch ? await refreshLifecycleRiskProjection(projectRoot, branch) : null;
+  const lifecycleAuthorityProjection = branch ? await refreshLifecycleAuthorityProjection(projectRoot, branch, lifecycleInput.signals) : null;
   const json = rest.includes('--json');
   return {
     exitCode: 0,
     output: json
-      ? JSON.stringify({ riskExtraction: lifecycleInput.riskExtraction, ...result, recordedRunId: runId ?? null, lifecycleRiskProjection }, null, 2)
-      : `${renderLifecycleRiskExtraction(lifecycleInput.riskExtraction)}${renderLifecycleDecisionGate(result)}${runId ? `\nrecorded_run=${runId}` : ''}${lifecycleRiskProjection ? `\nlifecycle_risk_projection=${lifecycleRiskProjection.id} status=${lifecycleRiskProjection.status}` : ''}`
+      ? JSON.stringify({ riskExtraction: lifecycleInput.riskExtraction, ...result, recordedRunId: runId ?? null, lifecycleRiskProjection: lifecycleAuthorityProjection?.lifecycleRiskProjection ?? null, lifecycleAuthorityProjection }, null, 2)
+      : `${renderLifecycleRiskExtraction(lifecycleInput.riskExtraction)}${renderLifecycleDecisionGate(result)}${runId ? `\nrecorded_run=${runId}` : ''}${lifecycleAuthorityProjection ? `\nlifecycle_risk_projection=${lifecycleAuthorityProjection.lifecycleRiskProjection.id} status=${lifecycleAuthorityProjection.lifecycleRiskProjection.status}\nlifecycle_graph_projection=${lifecycleAuthorityProjection.lifecycleGraphProjection.id}\nlifecycle_route_projection=${lifecycleAuthorityProjection.lifecycleRouteProjection.id}` : ''}`
   };
 }
 
-async function refreshLifecycleRiskProjection(projectRoot: string, branch: string): Promise<{ id: string; status: string; inputHash: string }> {
-  const model = await parseSddBranch(projectRoot, branch);
-  const write = await recordLifecycleRiskDecisionProjection(projectRoot, evaluateLifecycleRiskDecisionForModel(branch, model));
+async function refreshLifecycleAuthorityProjection(projectRoot: string, branch: string, signals: Partial<LifecycleDecisionSignals>): Promise<{
+  lifecycleRiskProjection: { id: string; status: string; inputHash: string };
+  lifecycleGraphProjection: { id: string; inputHash: string };
+  lifecycleRouteProjection: { id: string; inputHash: string; status: string; canonicalCommand: string | null };
+  stageWorkOrderProjectionCount: number;
+  evidenceSelectionProjectionCount: number;
+  diagnosticProjectionCount: number;
+}> {
+  const decision = evaluateLifecycleRiskDecision({
+    scope: { branch },
+    signals: lifecycleSignalsToCodingRiskSignals(branch, signals),
+    factSet: {
+      request: {
+        intentKnown: signals.intent_clarity !== 'low',
+        acceptanceKnown: signals.acceptance_clarity !== 'low',
+        validationKnown: signals.validation_clarity !== 'unclear'
+      },
+      documents: {
+        specExists: false,
+        planExists: false,
+        tasksExists: false,
+        verifiesExists: false
+      }
+    },
+    inputRefs: lifecycleInputRefs(branch, signals),
+    signalRefs: lifecycleSignalRefs(branch, signals)
+  });
+  const write = await recordLifecycleRiskDecisionProjection(projectRoot, decision);
+  const bundle = await recordLifecycleGraphBundle(projectRoot, write.envelope.payload);
   return {
-    id: write.envelope.id,
-    status: write.status,
-    inputHash: write.envelope.inputHash
+    lifecycleRiskProjection: {
+      id: write.envelope.id,
+      status: write.status,
+      inputHash: write.envelope.inputHash
+    },
+    lifecycleGraphProjection: {
+      id: bundle.graph.id,
+      inputHash: bundle.graph.inputHash
+    },
+    lifecycleRouteProjection: {
+      id: bundle.route.id,
+      inputHash: bundle.route.inputHash,
+      status: bundle.route.payload.status,
+      canonicalCommand: bundle.route.payload.canonicalCommand
+    },
+    stageWorkOrderProjectionCount: bundle.workOrders.length,
+    evidenceSelectionProjectionCount: bundle.evidenceSelections.length,
+    diagnosticProjectionCount: bundle.diagnostics.length
   };
 }
 
@@ -140,4 +181,54 @@ function readReversibility(args: string[], name: string): 'reversible' | 'irreve
 function readOrchestrationUncertainty(args: string[], name: string): 'low' | 'medium' | 'high' | null {
   const value = readOption(args, name);
   return value === 'low' || value === 'medium' || value === 'high' ? value : null;
+}
+
+function lifecycleSignalsToCodingRiskSignals(branch: string, signals: Partial<LifecycleDecisionSignals>): CodingRiskSignal[] {
+  const inputRefs = lifecycleInputRefs(branch, signals);
+  const riskSignals = uniqueCliStrings([...(signals.risk_tags ?? []), ...(signals.affected_contracts ?? []).map((contract) => `contract:${contract}`)]).map((tag) => codingRiskSignal(branch, tag, inputRefs));
+  if (signals.architecture_decision_required || signals.external_unknown) {
+    riskSignals.push({ id: `lifecycle-signal:${branch}:external-unknown`, dimension: 'external', level: 'high', scope: { branch }, confidence: 'low', inputRefs, reasons: ['Lifecycle signal requires research before implementation.'] });
+  }
+  if (signals.reversibility === 'irreversible' || signals.human_checkpoint_required || (signals.policy_hits ?? []).length > 0 || (signals.permission_required ?? []).length > 0) {
+    riskSignals.push({ id: `lifecycle-signal:${branch}:policy-checkpoint`, dimension: 'workflow', level: signals.human_checkpoint_required ? 'blocked' : 'high', scope: { branch }, confidence: 'high', inputRefs, reasons: ['Lifecycle signal requires a policy, permission, irreversible-action, or human checkpoint gate.'] });
+  }
+  if (signals.validation_clarity === 'unclear' || signals.validation_clarity === 'partial' && signals.validation_available !== true) {
+    riskSignals.push({ id: `lifecycle-signal:${branch}:validation-clarity`, dimension: 'evidence', level: 'medium', scope: { branch }, confidence: 'medium', inputRefs, reasons: ['Validation clarity is insufficient for direct execution.'] });
+  }
+  if (signals.requires_agents || (signals.handoff_count ?? 0) > 0 || signals.artifact_dependency || signals.runtime_recovery_need || signals.orchestration_uncertainty === 'high') {
+    riskSignals.push({ id: `lifecycle-signal:${branch}:orchestration`, dimension: 'workflow', level: 'medium', scope: { branch }, confidence: 'medium', inputRefs, reasons: ['Lifecycle signal requires stage or agent orchestration beyond direct execution.'] });
+  }
+  return riskSignals;
+}
+
+function codingRiskSignal(branch: string, tag: string, inputRefs: CodingRiskSignal['inputRefs']): CodingRiskSignal {
+  const normalized = tag.toLowerCase().replace(/_/g, '-');
+  if (['security', 'auth', 'permission', 'credential', 'credentials', 'secret', 'token', 'privacy'].some((term) => normalized.includes(term))) {
+    return { id: `lifecycle-signal:${branch}:${normalized}`, dimension: 'security', level: 'high', scope: { branch }, confidence: 'high', inputRefs, reasons: [`Lifecycle risk signal ${tag} requires security review.`] };
+  }
+  if (['database', 'migration', 'data-loss', 'sql', 'api', 'schema', 'contract'].some((term) => normalized.includes(term))) {
+    return { id: `lifecycle-signal:${branch}:${normalized}`, dimension: 'source', level: 'high', scope: { branch }, confidence: 'high', inputRefs, reasons: [`Lifecycle risk signal ${tag} touches source, data, API, or contract boundaries.`] };
+  }
+  if (['state-machine', 'state', 'concurrency', 'liveness', 'recovery'].some((term) => normalized.includes(term))) {
+    return { id: `lifecycle-signal:${branch}:${normalized}`, dimension: 'runtime-state', level: 'high', scope: { branch }, confidence: 'high', inputRefs, reasons: [`Lifecycle risk signal ${tag} touches runtime state or transition semantics.`] };
+  }
+  if (['external', 'unknown', 'third-party'].some((term) => normalized.includes(term))) {
+    return { id: `lifecycle-signal:${branch}:${normalized}`, dimension: 'external', level: 'high', scope: { branch }, confidence: 'low', inputRefs, reasons: [`Lifecycle risk signal ${tag} depends on external or unknown behavior.`] };
+  }
+  if (['performance', 'latency', 'cost'].some((term) => normalized.includes(term))) {
+    return { id: `lifecycle-signal:${branch}:${normalized}`, dimension: 'performance', level: 'medium', scope: { branch }, confidence: 'medium', inputRefs, reasons: [`Lifecycle risk signal ${tag} requires performance-aware validation.`] };
+  }
+  if (['context', 'token'].some((term) => normalized.includes(term))) {
+    return { id: `lifecycle-signal:${branch}:${normalized}`, dimension: 'context', level: 'medium', scope: { branch }, confidence: 'medium', inputRefs, reasons: [`Lifecycle risk signal ${tag} requires context or token risk management.`] };
+  }
+  return { id: `lifecycle-signal:${branch}:${normalized}`, dimension: 'workflow', level: 'medium', scope: { branch }, confidence: 'medium', inputRefs, reasons: [`Lifecycle risk signal ${tag} requires lifecycle boundary review.`] };
+}
+
+function lifecycleInputRefs(branch: string, signals: Partial<LifecycleDecisionSignals>): CodingRiskSignal['inputRefs'] {
+  const refs = (signals.source_artifacts ?? []).map((ref) => ({ kind: 'document' as const, ref }));
+  return refs.length > 0 ? refs : [{ kind: 'document' as const, ref: `specs/${branch}/spec.md` }];
+}
+
+function lifecycleSignalRefs(branch: string, signals: Partial<LifecycleDecisionSignals>): CodingRiskSignal['inputRefs'] {
+  return uniqueCliStrings([...(signals.risk_tags ?? []), ...(signals.affected_contracts ?? [])]).map((tag) => ({ kind: 'external' as const, ref: `lifecycle-signal:${branch}:${tag}` }));
 }

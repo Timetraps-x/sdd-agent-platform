@@ -12,6 +12,13 @@ import {
   VALIDATION_UNIT_PROJECTION_TYPE,
   WORKFLOW_CURRENT_STATE_PROJECTION_TYPE
 } from './workflow-state/runtime-projections.js';
+import {
+  DIAGNOSTIC_PROJECTION_TYPE,
+  EVIDENCE_SELECTION_PROJECTION_TYPE,
+  LIFECYCLE_GRAPH_INSTANCE_PROJECTION_TYPE,
+  LIFECYCLE_ROUTE_PROJECTION_TYPE,
+  STAGE_WORK_ORDER_PROJECTION_TYPE
+} from './lifecycle-graph.js';
 
 export const RUNTIME_PROJECTION_P0_CONTRACT_VERSION = 'phase9.19-runtime-sqlite-contract-projection-p0-v1' as const;
 export const RUNTIME_REF_HASH_REGISTRY_PROJECTION_TYPE = 'phase9_19_ref_hash_registry';
@@ -37,6 +44,11 @@ export type RuntimeProjectionP0Key =
   | 'truthReconciliation'
   | 'stageRouteBindings'
   | 'nextIntent'
+  | 'lifecycleGraphInstances'
+  | 'lifecycleRoutes'
+  | 'stageWorkOrders'
+  | 'evidenceSelections'
+  | 'diagnosticProjections'
   | 'auditEvents';
 
 export type RuntimeProjectionP0Storage = 'sqlite' | 'sqlite-ref-hash-only' | 'sqlite-projection';
@@ -104,6 +116,11 @@ export const RUNTIME_PROJECTION_P0_INVENTORY: readonly RuntimeProjectionP0Invent
   inventoryItem('truthReconciliation', 'sqlite', `projections:${TRUTH_RECONCILIATION_PROJECTION_TYPE}`, 'Owner-stage reconciliation decision slot for minimal rerun frontier.', ['orchestrator', 'status', 'ship']),
   inventoryItem('stageRouteBindings', 'sqlite', `projections:${STAGE_ROUTE_BINDING_PROJECTION_TYPE}`, 'Stage-local command input binding to an accepted runtime target.', ['router', 'status']),
   inventoryItem('nextIntent', 'sqlite-projection', `projections:${NEXT_INTENT_PROJECTION_TYPE}`, 'Advisory runtime next-action read model; execution still checks readiness and gates.', ['status', 'ai-tool-entry']),
+  inventoryItem('lifecycleGraphInstances', 'sqlite-projection', `projections:${LIFECYCLE_GRAPH_INSTANCE_PROJECTION_TYPE}`, 'Runtime-owned lifecycle graph instance derived from active lifecycle risk authority.', ['status', 'instructions', 'doctor', 'router', 'stage-close']),
+  inventoryItem('lifecycleRoutes', 'sqlite-projection', `projections:${LIFECYCLE_ROUTE_PROJECTION_TYPE}`, 'Graph-owned legal next action and blocker route projection.', ['status', 'instructions', 'doctor', 'router']),
+  inventoryItem('stageWorkOrders', 'sqlite-projection', `projections:${STAGE_WORK_ORDER_PROJECTION_TYPE}`, 'Stage-local work order schemas, required refs, and closure commands.', ['instructions', 'stage-close', 'do-manager', 'test-manager']),
+  inventoryItem('evidenceSelections', 'sqlite-projection', `projections:${EVIDENCE_SELECTION_PROJECTION_TYPE}`, 'Runtime-selected evidence obligations and selected accepted refs.', ['status', 'stage-close', 'workflow-gate', 'doctor']),
+  inventoryItem('diagnosticProjections', 'sqlite-projection', `projections:${DIAGNOSTIC_PROJECTION_TYPE}`, 'Blocker-specific diagnostics and recovery commands for lifecycle graph consumers.', ['doctor', 'status', 'instructions', 'router']),
   inventoryItem('auditEvents', 'sqlite', 'events/activities', 'Append-only runtime events and activity records for auditability.', ['doctor', 'run-inspect'])
 ];
 
@@ -118,6 +135,11 @@ export const RUNTIME_PROJECTION_P0_PROJECTION_TYPES = [
   TASK_ORCHESTRATION_PROJECTION_TYPE,
   VALIDATION_UNIT_PROJECTION_TYPE,
   NEXT_INTENT_PROJECTION_TYPE,
+  LIFECYCLE_GRAPH_INSTANCE_PROJECTION_TYPE,
+  LIFECYCLE_ROUTE_PROJECTION_TYPE,
+  STAGE_WORK_ORDER_PROJECTION_TYPE,
+  EVIDENCE_SELECTION_PROJECTION_TYPE,
+  DIAGNOSTIC_PROJECTION_TYPE,
   RUNTIME_REF_HASH_REGISTRY_PROJECTION_TYPE
 ] as const;
 

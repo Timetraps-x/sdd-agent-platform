@@ -5,6 +5,7 @@ import type { ArtifactResultIngestionRecord } from '../artifacts/ingestion.js';
 import { evaluateLifecycleRiskDecisionForModel, inspectLifecycleRiskDecisionForModel, type LifecycleRiskConsumerDiagnostic, type LifecycleRiskDiagnosticStatus } from '../risk/consumer-diagnostics.js';
 import { lifecycleRiskDecisionScopeKey, recordLifecycleRiskDecisionProjection, readLifecycleRiskDecisionProjection } from '../risk/kernel.js';
 import type { LifecycleRiskDecision } from '../risk/contracts.js';
+import { readLifecycleGraphAuthority } from '../lifecycle-graph.js';
 import type { SddTask, SddTaskModel } from '../sdd-docs/task-parser.js';
 import { recordStageRunProjection, recordWorkflowHandoffProjection, validateWorkflowHandoff } from '../stage-runtime/runtime.js';
 import type { StageRun, WorkflowHandoff } from '../stage-runtime/contracts.js';
@@ -31,16 +32,26 @@ export async function ensureLifecycleRiskDecision(projectRoot: string, model: Sd
 }
 
 export async function resolveStageLocalLifecycleRiskDecision(projectRoot: string, model: SddTaskModel, input: { branch: string }): Promise<StageLocalLifecycleRiskDecisionResolution> {
+  const authority = await readLifecycleGraphAuthority(projectRoot, { branch: input.branch });
   const diagnostic = await inspectLifecycleRiskDecisionForModel(projectRoot, input.branch, model);
-  const existing = await readLifecycleRiskDecisionProjection(projectRoot, { branch: input.branch });
+  const existing = authority.decision ?? await readLifecycleRiskDecisionProjection(projectRoot, { branch: input.branch });
   const nextAction = 'Run /sdd or /sdd:spec to create or refresh the lifecycle decision before using stage-local entries.';
-  if (existing && (diagnostic.status === 'fresh' || diagnostic.status === 'blocked')) {
+  if (authority.status === 'fresh' && existing) {
     return {
-      status: diagnostic.status,
+      status: existing.payload.profile === 'blocked' ? 'blocked' : 'fresh',
       decision: existing.payload,
       persisted: true,
-      diagnostic,
-      reasons: diagnostic.reasons,
+      diagnostic: {
+        ...diagnostic,
+        status: existing.payload.profile === 'blocked' ? 'blocked' : 'fresh',
+        profile: existing.payload.profile,
+        approvalPolicy: existing.payload.approvalPolicy,
+        inputHash: existing.inputHash,
+        expectedInputHash: existing.inputHash,
+        producerVersion: existing.producerVersion,
+        reasons: authority.route?.payload.routeReason ? [authority.route.payload.routeReason] : authority.reasons
+      },
+      reasons: authority.route?.payload.routeReason ? [authority.route.payload.routeReason] : authority.reasons,
       nextAction
     };
   }

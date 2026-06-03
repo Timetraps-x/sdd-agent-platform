@@ -17,6 +17,7 @@ import { readRunEvents } from '../run-state/events.js';
 import { createRun, readRunState } from '../run-state/run-state.js';
 import { recordRuntimeArtifactPayload, runtimeScopedId } from '../storage/runtime-store.js';
 import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '../risk.js';
+import { recordLifecycleGraphBundle } from '../lifecycle-graph.js';
 import { parseSddBranch } from '../sdd-docs/task-parser.js';
 import { validResultArtifact, validTaskMarkdown, validTrustEvidence, writeBranchDocs } from '../test-support/fixtures.js';
 import { writeVerifyContract } from './verify-contract.js';
@@ -190,13 +191,13 @@ test('runSingleTaskLoop blocks missing task before do-stage evidence guidance', 
     assert.deepEqual(result.requiredArtifacts, []);
     assert.deepEqual(result.acceptedArtifacts, []);
     assert.equal(result.gaps.some((gap) => gap.field === 'agent_router'), true);
-    assert.equal(restored.status, 'blocked');
+    assert.equal(result.runId, null);
+    assert.equal(restored.status, 'created');
     assert.deepEqual(restored.artifacts, []);
     assert.doesNotMatch(rendered, /sdd artifact template|--review-artifact|--validation-artifact|(?<!\.sdd[\\/])runs[\\/]|artifacts\/gap-report|artifacts\/sync-back-proposal/);
     await assert.rejects(readArtifact(root, state.runId, 'gap-report-MISSING-1.md'));
     await assert.rejects(readArtifact(root, state.runId, 'sync-back-proposal.md'));
-    assert.match(events, /agent_router_preflight/);
-    assert.match(events, /gap_detected/);
+    assert.doesNotMatch(events, /agent_router_preflight|gap_detected/);
     assert.doesNotMatch(events, /stage_collaboration_reconciled|delegation_failed/);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -265,5 +266,7 @@ test('runSingleTaskLoop records do-stage reconciliation without legacy agent del
 
 async function seedLifecycleRiskDecision(root: string, branch: string): Promise<void> {
   const model = await parseSddBranch(root, branch);
-  await recordLifecycleRiskDecisionProjection(root, evaluateLifecycleRiskDecisionForModel(branch, model));
+  const decision = evaluateLifecycleRiskDecisionForModel(branch, model);
+  await recordLifecycleRiskDecisionProjection(root, decision);
+  await recordLifecycleGraphBundle(root, decision);
 }

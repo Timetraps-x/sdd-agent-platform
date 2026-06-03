@@ -35,6 +35,7 @@
     "./context-offload": { "types": "./dist/context-offload.d.ts", "import": "./dist/context-offload.js" },
     "./evidence-runtime": { "types": "./dist/evidence-runtime.d.ts", "import": "./dist/evidence-runtime.js" },
     "./test-support": { "types": "./dist/test-support.d.ts", "import": "./dist/test-support.js" },
-    "./stage-collaboration": { "types": "./dist/stage-collaboration.d.ts", "import": "./dist/stage-collaboration.js" }
+    "./stage-collaboration": { "types": "./dist/stage-collaboration.d.ts", "import": "./dist/stage-collaboration.js" },
+    "./lifecycle-graph": { "types": "./dist/lifecycle-graph.d.ts", "import": "./dist/lifecycle-graph.js" }
   }
 }

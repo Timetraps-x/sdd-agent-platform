@@ -17,6 +17,7 @@ import { routeSddTask } from '../router/route-sdd-task.js';
 import { doctor } from '../doctor/doctor.js';
 import { getProjectStatus } from '../status/project-status.js';
 import { evaluateLifecycleRiskDecisionForModel, recordLifecycleRiskDecisionProjection } from '../risk.js';
+import { recordLifecycleGraphBundle } from '../lifecycle-graph.js';
 import { parseSddBranch } from '../sdd-docs/task-parser.js';
 import { getBranchStageEvidencePathFromRef } from '../runtime-paths.js';
 
@@ -488,5 +489,7 @@ test('runSddTest blocks downstream validation until dependencies are completed',
 
 async function seedLifecycleRiskDecision(root: string, branch: string): Promise<void> {
   const model = await parseSddBranch(root, branch);
-  await recordLifecycleRiskDecisionProjection(root, evaluateLifecycleRiskDecisionForModel(branch, model));
+  const decision = evaluateLifecycleRiskDecisionForModel(branch, model);
+  await recordLifecycleRiskDecisionProjection(root, decision);
+  await recordLifecycleGraphBundle(root, decision);
 }
