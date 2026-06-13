@@ -1,0 +1,617 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e5]:
+      - link "Claude 技术指南 | Claude Guide" [ref=e7] [cursor=pointer]:
+        - /url: /claude_guide
+        - generic [ref=e8]: Claude 技术指南 | Claude Guide
+      - generic [ref=e10]:
+        - generic [ref=e12]:
+          - img [ref=e14]
+          - textbox "搜索" [ref=e16]:
+            - /placeholder: 搜索…
+          - generic [ref=e18]:
+            - generic [ref=e20]: Ctrl
+            - generic [ref=e21]: k
+        - alert [ref=e22]
+  - generic [ref=e24]:
+    - complementary [ref=e25]:
+      - generic [ref=e26]:
+        - generic [ref=e27]:
+          - list [ref=e29]:
+            - listitem [ref=e30]:
+              - link "Claude 技术指南" [ref=e31] [cursor=pointer]:
+                - /url: /claude_guide
+            - listitem [ref=e32]:
+              - button "第一部分：基础篇" [expanded] [ref=e34] [cursor=pointer]:
+                - generic [ref=e35]: 第一部分：基础篇
+                - generic:
+                  - img
+              - list [ref=e38]:
+                - listitem [ref=e39]:
+                  - link "第一章 认识 Claude" [ref=e40] [cursor=pointer]:
+                    - /url: /claude_guide/di-yi-bu-fen-ji-chu-pian/01_intro
+                    - text: 第一章 认识 Claude
+                    - button [ref=e41]:
+                      - img [ref=e42]
+                - listitem [ref=e44]:
+                  - link "第二章 提示工程核心技术" [ref=e45] [cursor=pointer]:
+                    - /url: /claude_guide/di-yi-bu-fen-ji-chu-pian/02_prompt
+                    - text: 第二章 提示工程核心技术
+                    - button [ref=e46]:
+                      - img [ref=e47]
+            - listitem [ref=e49]:
+              - button "第二部分：工具篇" [expanded] [ref=e51] [cursor=pointer]:
+                - generic [ref=e52]: 第二部分：工具篇
+                - generic:
+                  - img
+              - list [ref=e55]:
+                - listitem [ref=e56]:
+                  - link "第三章 工具" [ref=e57] [cursor=pointer]:
+                    - /url: /claude_guide/di-er-bu-fen-gong-ju-pian/03_tools
+                    - text: 第三章 工具
+                    - button [ref=e58]:
+                      - img [ref=e59]
+                - listitem [ref=e61]:
+                  - link "第四章 MCP 模型上下文协议" [ref=e62] [cursor=pointer]:
+                    - /url: /claude_guide/di-er-bu-fen-gong-ju-pian/04_mcp
+                    - text: 第四章 MCP 模型上下文协议
+                    - button [ref=e63]:
+                      - img [ref=e64]
+                - listitem [ref=e66]:
+                  - link "第五章 Computer Use 计算机操控" [ref=e67] [cursor=pointer]:
+                    - /url: /claude_guide/di-er-bu-fen-gong-ju-pian/05_computer_use
+                    - text: 第五章 Computer Use 计算机操控
+                    - button [ref=e68]:
+                      - img [ref=e69]
+            - listitem [ref=e71]:
+              - button "第三部分：进阶篇" [expanded] [ref=e73] [cursor=pointer]:
+                - generic [ref=e74]: 第三部分：进阶篇
+                - generic:
+                  - img
+              - list [ref=e77]:
+                - listitem [ref=e78]:
+                  - link "第六章 Skills 技能系统" [ref=e79] [cursor=pointer]:
+                    - /url: /claude_guide/di-san-bu-fen-jin-jie-pian/06_skills
+                    - text: 第六章 Skills 技能系统
+                    - button [ref=e80]:
+                      - img [ref=e81]
+                - listitem [ref=e83]:
+                  - link "第七章 Agentic Coding 与 Claude Code" [ref=e84] [cursor=pointer]:
+                    - /url: /claude_guide/di-san-bu-fen-jin-jie-pian/07_coding
+                    - text: 第七章 Agentic Coding 与 Claude Code
+                    - button [ref=e85]:
+                      - img [ref=e86]
+                - listitem [ref=e88]:
+                  - link "第八章 Agent 架构设计" [ref=e89] [cursor=pointer]:
+                    - /url: /claude_guide/di-san-bu-fen-jin-jie-pian/08_agent
+                    - text: 第八章 Agent 架构设计
+                    - button [ref=e90]:
+                      - img [ref=e91]
+            - listitem [ref=e93]:
+              - button "第四部分：实战篇" [expanded] [ref=e95] [cursor=pointer]:
+                - generic [ref=e96]: 第四部分：实战篇
+                - generic:
+                  - img
+              - list [ref=e99]:
+                - listitem [ref=e100]:
+                  - link "第九章 企业级应用案例" [ref=e101] [cursor=pointer]:
+                    - /url: /claude_guide/di-si-bu-fen-shi-zhan-pian/09_practical
+                    - text: 第九章 企业级应用案例
+                    - button [ref=e102]:
+                      - img [ref=e103]
+                - listitem [ref=e105]:
+                  - link "第十章 成本优化与性能调优" [ref=e106] [cursor=pointer]:
+                    - /url: /claude_guide/di-si-bu-fen-shi-zhan-pian/10_optimization
+                    - text: 第十章 成本优化与性能调优
+                    - button [ref=e107]:
+                      - img [ref=e108]
+                - listitem [ref=e110]:
+                  - link "第十一章 安全与伦理" [ref=e111] [cursor=pointer]:
+                    - /url: /claude_guide/di-si-bu-fen-shi-zhan-pian/11_safety
+                    - text: 第十一章 安全与伦理
+                    - button [ref=e112]:
+                      - img [ref=e113]
+            - listitem [ref=e115]:
+              - button "第五部分：进阶能力" [expanded] [ref=e117] [cursor=pointer]:
+                - generic [ref=e118]: 第五部分：进阶能力
+                - generic:
+                  - img
+              - list [ref=e121]:
+                - listitem [ref=e122]:
+                  - link "第十三章 进阶能力：Claude 前沿特性与上下文工程" [ref=e123] [cursor=pointer]:
+                    - /url: /claude_guide/di-wu-bu-fen-jin-jie-neng-li/13_advanced
+                    - text: 第十三章 进阶能力：Claude 前沿特性与上下文工程
+                    - button [ref=e124]:
+                      - img [ref=e125]
+            - listitem [ref=e127]:
+              - button "附录" [expanded] [ref=e129] [cursor=pointer]:
+                - generic [ref=e130]: 附录
+                - generic:
+                  - img
+              - list [ref=e133]:
+                - listitem [ref=e134]:
+                  - link "附录总览" [ref=e135] [cursor=pointer]:
+                    - /url: /claude_guide/fu-lu/12_appendix
+                    - text: 附录总览
+                    - button [ref=e136]:
+                      - img [ref=e137]
+                - listitem [ref=e139]:
+                  - link "结语：从工具到伙伴" [ref=e140] [cursor=pointer]:
+                    - /url: /claude_guide/fu-lu/epilogue
+          - button "向后滚动":
+            - img
+          - button "向前滚动":
+            - img
+        - link "由 GitBook 提供支持" [ref=e141] [cursor=pointer]:
+          - /url: https://www.gitbook.com/?utm_source=content&utm_medium=trademark&utm_campaign=JAqqOeBzmTG1f6KyFDql&utm_content=site_QpbFP
+          - img [ref=e142]
+          - generic [ref=e144]: 由 GitBook 提供支持
+    - main [ref=e147]:
+      - generic [ref=e148]:
+        - generic [ref=e149]:
+          - generic [ref=e150]:
+            - button "复制" [ref=e151] [cursor=pointer]:
+              - img [ref=e152]
+              - generic [ref=e154]: 复制
+            - button "更多" [ref=e155] [cursor=pointer]:
+              - img [ref=e156]
+          - button "在本页" [ref=e158] [cursor=pointer]:
+            - img [ref=e159]
+        - heading "Claude 技术指南" [level=1] [ref=e161]
+      - generic [ref=e162]:
+        - heading "指向标题的直接链接 Claude 技术指南" [level=2] [ref=e163]:
+          - link "指向标题的直接链接" [ref=e165] [cursor=pointer]:
+            - /url: "#claude-ji-shu-zhi-nan"
+            - img [ref=e166]
+          - generic [ref=e168]: Claude 技术指南
+        - paragraph [ref=e169]:
+          - 'link "License: CC BY-NC-SA 4.0" [ref=e171] [cursor=pointer]':
+            - /url: https://creativecommons.org/licenses/by-nc-sa/4.0/
+            - 'img "License: CC BY-NC-SA 4.0" [ref=e173]'
+            - img [ref=e174]
+          - link "GitHub stars" [ref=e177] [cursor=pointer]:
+            - /url: https://github.com/yeasy/claude_guide
+            - img "GitHub stars" [ref=e179]
+            - img [ref=e180]
+          - link "Release" [ref=e183] [cursor=pointer]:
+            - /url: https://github.com/yeasy/claude_guide/releases
+            - img "Release" [ref=e185]
+            - img [ref=e186]
+          - link "Online Reading" [ref=e189] [cursor=pointer]:
+            - /url: https://yeasy.gitbook.io/claude_guide
+            - img "Online Reading" [ref=e191]
+            - img [ref=e192]
+          - link "PDF" [ref=e195] [cursor=pointer]:
+            - /url: https://github.com/yeasy/claude_guide/releases/latest
+            - img "PDF" [ref=e197]
+            - img [ref=e198]
+        - blockquote [ref=e200]:
+          - paragraph [ref=e201]:
+            - strong [ref=e202]: 从零开始，系统掌握 Anthropic Claude 的核心能力与最佳实践
+        - generic [ref=e208]: Claude 技术指南封面
+        - separator [ref=e209]
+        - heading "指向标题的直接链接 关于本书" [level=3] [ref=e210]:
+          - link "指向标题的直接链接" [ref=e212] [cursor=pointer]:
+            - /url: "#guan-yu-ben-shu"
+            - img [ref=e213]
+          - generic [ref=e215]: 关于本书
+        - paragraph [ref=e216]:
+          - strong [ref=e217]: Claude
+          - text: 是目前业界最先进的生产环境大语言模型之一。本书是面向开发者、产品负责人、自动化工程师和企业架构师的 Claude 生态落地手册，重点回答：什么时候选择 Claude，如何选择 Claude 的产品面，以及如何把 API、Claude Code、Agent SDK、MCP、Skills、Computer Use 和安全治理组合成可上线方案。
+        - blockquote [ref=e218]:
+          - paragraph [ref=e219]: 注：本书不会替代通用提示词工程、上下文工程、智能体理论或 Harness 工程专著；这些主题会在需要时交叉引用。本书聚焦 Claude 特有能力、接口边界、产品组合、迁移策略和上线判断。模型 ID、价格、上下文窗口和功能可用性变化很快，生产选型请以官方模型页、价格页和相关产品文档为准。
+        - paragraph [ref=e220]: 全书将系统性地介绍 Claude 的核心能力体系，包括：
+        - list [ref=e221]:
+          - listitem [ref=e222]:
+            - generic [ref=e224]: •
+            - paragraph [ref=e226]:
+              - link "提示工程（Prompt Engineering）" [ref=e228] [cursor=pointer]:
+                - /url: /claude_guide/di-yi-bu-fen-ji-chu-pian/02_prompt
+                - strong [ref=e229]: 提示工程（Prompt Engineering）
+              - text: ：与 Claude 高效沟通的艺术
+          - listitem [ref=e230]:
+            - generic [ref=e232]: •
+            - paragraph [ref=e234]:
+              - link "工具使用（Tool Use）" [ref=e236] [cursor=pointer]:
+                - /url: /claude_guide/di-er-bu-fen-gong-ju-pian/03_tools
+                - strong [ref=e237]: 工具使用（Tool Use）
+              - text: ：让 Claude 调用外部 API 和服务
+          - listitem [ref=e238]:
+            - generic [ref=e240]: •
+            - paragraph [ref=e242]:
+              - link "模型上下文协议（MCP）" [ref=e244] [cursor=pointer]:
+                - /url: /claude_guide/di-er-bu-fen-gong-ju-pian/04_mcp
+                - strong [ref=e245]: 模型上下文协议（MCP）
+              - text: ：连接 Claude 与外部世界的标准接口
+          - listitem [ref=e246]:
+            - generic [ref=e248]: •
+            - paragraph [ref=e250]:
+              - link "计算机操控（Computer Use）" [ref=e252] [cursor=pointer]:
+                - /url: /claude_guide/di-er-bu-fen-gong-ju-pian/05_computer_use
+                - strong [ref=e253]: 计算机操控（Computer Use）
+              - text: ：Claude 自主操作桌面环境
+          - listitem [ref=e254]:
+            - generic [ref=e256]: •
+            - paragraph [ref=e258]:
+              - link "Skills 系统" [ref=e260] [cursor=pointer]:
+                - /url: /claude_guide/di-san-bu-fen-jin-jie-pian/06_skills
+                - strong [ref=e261]: Skills 系统
+              - text: ：可复用的定制化工作流
+          - listitem [ref=e262]:
+            - generic [ref=e264]: •
+            - paragraph [ref=e266]:
+              - link "代码执行与 Agentic Coding" [ref=e268] [cursor=pointer]:
+                - /url: /claude_guide/di-san-bu-fen-jin-jie-pian/07_coding
+                - strong [ref=e269]: 代码执行与 Agentic Coding
+              - text: ：Claude 作为自主编程助手
+        - paragraph [ref=e270]: 本书围绕 Claude Opus、Sonnet 与 Haiku 系列的核心能力展开。模型 ID、价格、上下文窗口和弃用状态变化很快，生产选型请以官方模型页和价格页为准。
+        - separator [ref=e271]
+        - heading "指向标题的直接链接 目标读者" [level=3] [ref=e272]:
+          - link "指向标题的直接链接" [ref=e274] [cursor=pointer]:
+            - /url: "#mu-biao-du-zhe"
+            - img [ref=e275]
+          - generic [ref=e277]: 目标读者
+        - generic [ref=e280]:
+          - rowgroup [ref=e281]:
+            - row "读者类型 你将获得什么" [ref=e282]:
+              - columnheader "读者类型" [ref=e283]
+              - columnheader "你将获得什么" [ref=e284]
+          - table [ref=e285]:
+            - rowgroup [ref=e286]:
+              - row "AI 应用开发者 掌握 Claude API 的高级用法，构建生产级 AI 应用" [ref=e287]:
+                - cell "AI 应用开发者" [ref=e288]:
+                  - paragraph [ref=e290]:
+                    - strong [ref=e291]: AI 应用开发者
+                - cell "掌握 Claude API 的高级用法，构建生产级 AI 应用" [ref=e292]:
+                  - paragraph [ref=e294]: 掌握 Claude API 的高级用法，构建生产级 AI 应用
+              - row "产品经理 / 业务人员 理解 Claude 能力边界，规划 AI 产品路线图" [ref=e295]:
+                - cell "产品经理 / 业务人员" [ref=e296]:
+                  - paragraph [ref=e298]:
+                    - strong [ref=e299]: 产品经理 / 业务人员
+                - cell "理解 Claude 能力边界，规划 AI 产品路线图" [ref=e300]:
+                  - paragraph [ref=e302]: 理解 Claude 能力边界，规划 AI 产品路线图
+              - row "自动化工程师 利用 Claude 构建端到端工作流自动化" [ref=e303]:
+                - cell "自动化工程师" [ref=e304]:
+                  - paragraph [ref=e306]:
+                    - strong [ref=e307]: 自动化工程师
+                - cell "利用 Claude 构建端到端工作流自动化" [ref=e308]:
+                  - paragraph [ref=e310]: 利用 Claude 构建端到端工作流自动化
+              - row "AI 研究爱好者 深入理解大语言模型的能力演进与设计原理" [ref=e311]:
+                - cell "AI 研究爱好者" [ref=e312]:
+                  - paragraph [ref=e314]:
+                    - strong [ref=e315]: AI 研究爱好者
+                - cell "深入理解大语言模型的能力演进与设计原理" [ref=e316]:
+                  - paragraph [ref=e318]: 深入理解大语言模型的能力演进与设计原理
+              - row "Claude 用户 提升日常使用效率，解锁高级功能" [ref=e319]:
+                - cell "Claude 用户" [ref=e320]:
+                  - paragraph [ref=e322]:
+                    - strong [ref=e323]: Claude 用户
+                - cell "提升日常使用效率，解锁高级功能" [ref=e324]:
+                  - paragraph [ref=e326]: 提升日常使用效率，解锁高级功能
+        - paragraph [ref=e327]:
+          - strong [ref=e328]: 前置知识要求
+          - text: ：基础计算机操作经验；对大语言模型有初步了解（非必需）；能够访问 Claude（
+          - link "claude.ai" [ref=e330] [cursor=pointer]:
+            - /url: https://claude.ai
+            - text: claude.ai
+            - img [ref=e331]
+          - text: 或
+          - link "API" [ref=e334] [cursor=pointer]:
+            - /url: https://claude.com/platform/api
+            - text: API
+            - img [ref=e335]
+          - text: ）。
+        - separator [ref=e337]
+        - heading "指向标题的直接链接 内容大纲" [level=3] [ref=e338]:
+          - link "指向标题的直接链接" [ref=e340] [cursor=pointer]:
+            - /url: "#nei-rong-da-gang"
+            - img [ref=e341]
+          - generic [ref=e343]: 内容大纲
+        - generic [ref=e345]:
+          - button "复制" [ref=e347] [cursor=pointer]:
+            - generic [ref=e348]: 复制
+          - code [ref=e350]:
+            - generic [ref=e352]: 第一部分：基础篇
+            - generic [ref=e354]: ├── Claude 概览与模型选择
+            - generic [ref=e356]: └── 提示工程核心技术
+            - generic [ref=e360]: 第二部分：工具篇
+            - generic [ref=e362]: ├── Tool Use 工具调用
+            - generic [ref=e364]: ├── MCP 模型上下文协议
+            - generic [ref=e366]: └── Computer Use 计算机操控
+            - generic [ref=e370]: 第三部分：进阶篇
+            - generic [ref=e372]: ├── Skills 技能系统
+            - generic [ref=e374]: ├── Agentic Coding 与 Claude Code
+            - generic [ref=e376]: └── Agent 架构设计
+            - generic [ref=e380]: 第四部分：实战篇
+            - generic [ref=e382]: ├── 企业级应用案例
+            - generic [ref=e384]: ├── 成本优化与性能调优
+            - generic [ref=e386]: └── 安全与伦理考量
+            - generic [ref=e390]: 第五部分：进阶能力
+            - generic [ref=e392]: ├── Claude 前沿特性
+            - generic [ref=e394]: ├── 上下文工程
+            - generic [ref=e396]: └── 模型内部可解释性
+            - generic [ref=e400]: 附录
+            - generic [ref=e402]: ├── API、FAQ、术语与资源
+            - generic [ref=e404]: └── 定价与竞品对比参考
+        - blockquote [ref=e405]:
+          - paragraph [ref=e406]:
+            - link "点击从第一章开始阅读" [ref=e408] [cursor=pointer]:
+              - /url: /claude_guide/di-yi-bu-fen-ji-chu-pian/01_intro
+        - separator [ref=e409]
+        - heading "指向标题的直接链接 阅读方式" [level=3] [ref=e410]:
+          - link "指向标题的直接链接" [ref=e412] [cursor=pointer]:
+            - /url: "#yue-du-fang-shi"
+            - img [ref=e413]
+          - generic [ref=e415]: 阅读方式
+        - paragraph [ref=e416]:
+          - strong [ref=e417]: 在线阅读
+          - text: ：
+          - link "GitBook 在线版" [ref=e419] [cursor=pointer]:
+            - /url: https://yeasy.gitbook.io/claude_guide/
+            - text: GitBook 在线版
+            - img [ref=e420]
+        - heading "指向标题的直接链接 下载离线版本" [level=3] [ref=e422]:
+          - link "指向标题的直接链接" [ref=e424] [cursor=pointer]:
+            - /url: "#xia-zai-li-xian-ban-ben"
+            - img [ref=e425]
+          - generic [ref=e427]: 下载离线版本
+        - paragraph [ref=e428]:
+          - text: 本书提供 PDF 版本供离线阅读，可前往
+          - link "GitHub Releases" [ref=e430] [cursor=pointer]:
+            - /url: https://github.com/yeasy/claude_guide/releases/latest
+            - text: GitHub Releases
+            - img [ref=e431]
+          - text: 页面下载最新版本。
+        - paragraph [ref=e433]:
+          - text: 如需获取默认分支自动更新的预览版，可直接下载
+          - link "claude_guide.pdf" [ref=e435] [cursor=pointer]:
+            - /url: https://github.com/yeasy/claude_guide/releases/download/preview-pdf/claude_guide.pdf
+            - text: claude_guide.pdf
+            - img [ref=e436]
+          - text: 。该文件会随主线更新覆盖，不代表正式发布版本。
+        - paragraph [ref=e438]:
+          - strong [ref=e439]: 本地阅读
+          - text: （先安装
+          - link "mdPress" [ref=e441] [cursor=pointer]:
+            - /url: https://github.com/yeasy/mdpress
+            - text: mdPress
+            - img [ref=e442]
+          - text: ）：
+        - generic [ref=e445]:
+          - button "复制" [ref=e447] [cursor=pointer]:
+            - generic [ref=e448]: 复制
+          - code [ref=e450]:
+            - generic [ref=e452]: brew tap yeasy/tap && brew install mdpress
+            - generic [ref=e454]: mdpress serve
+        - paragraph [ref=e455]:
+          - text: 启动本地服务器后，访问
+          - link "本地阅读地址" [ref=e457] [cursor=pointer]:
+            - /url: http://localhost:9000
+            - text: 本地阅读地址
+            - img [ref=e458]
+        - separator [ref=e460]
+        - heading "指向标题的直接链接 五分钟体验路径" [level=3] [ref=e461]:
+          - link "指向标题的直接链接" [ref=e463] [cursor=pointer]:
+            - /url: "#wu-fen-zhong-ti-yan-lu-jing"
+            - img [ref=e464]
+          - generic [ref=e466]: 五分钟体验路径
+        - paragraph [ref=e467]: 5 分钟内先建立正确直觉，不把体验路径误当完整学习路径：
+        - list [ref=e468]:
+          - listitem [ref=e469]:
+            - generic [ref=e471]: "1."
+            - paragraph [ref=e473]:
+              - strong [ref=e474]: 开始 Claude 对话（ch1）
+              - text: ：访问
+              - link "claude.ai" [ref=e476] [cursor=pointer]:
+                - /url: https://claude.ai
+                - text: claude.ai
+                - img [ref=e477]
+              - text: 或 API，与 Claude 进行第一轮对话，体验其推理与表达能力（2分钟）
+          - listitem [ref=e479]:
+            - generic [ref=e481]: "2."
+            - paragraph [ref=e483]:
+              - strong [ref=e484]: 做一个 Claude 风格提示小练习（ch2.1-2.2）
+              - text: ：用清晰任务、上下文和 XML 标签约束输出，理解 Claude 与通用聊天机器人的差异（2分钟）
+          - listitem [ref=e485]:
+            - generic [ref=e487]: "3."
+            - paragraph [ref=e489]:
+              - strong [ref=e490]: 理解工具调用入口（ch3.1）
+              - text: ：先看 Claude 如何从回答走向行动，再按需要进入 MCP、Skills 或 Claude Code 分支（1分钟）
+        - paragraph [ref=e491]: 完成这 3 步后，你会知道后续该按哪条路线深入；真正的生产级落地还需要继续学习工具、评估、成本、安全和部署章节。
+        - heading "指向标题的直接链接 学习路线图" [level=3] [ref=e492]:
+          - link "指向标题的直接链接" [ref=e494] [cursor=pointer]:
+            - /url: "#xue-xi-lu-xian-tu"
+            - img [ref=e495]
+          - generic [ref=e497]: 学习路线图
+        - heading "指向标题的直接链接 学习角色对比" [level=4] [ref=e498]:
+          - link "指向标题的直接链接" [ref=e500] [cursor=pointer]:
+            - /url: "#xue-xi-jue-se-dui-bi"
+            - img [ref=e501]
+          - generic [ref=e503]: 学习角色对比
+        - generic [ref=e506]:
+          - rowgroup [ref=e507]:
+            - row "角色 推荐章节 学习重点 预期成果" [ref=e508]:
+              - columnheader "角色" [ref=e509]
+              - columnheader "推荐章节" [ref=e510]
+              - columnheader "学习重点" [ref=e511]
+              - columnheader "预期成果" [ref=e512]
+          - table [ref=e513]:
+            - rowgroup [ref=e514]:
+              - row "普通用户 第1-3章 Claude 核心能力、对话技巧、日常工具使用 高效使用 Claude 完成日常任务" [ref=e515]:
+                - cell "普通用户" [ref=e516]:
+                  - paragraph [ref=e518]:
+                    - strong [ref=e519]: 普通用户
+                - cell "第1-3章" [ref=e520]:
+                  - paragraph [ref=e522]: 第1-3章
+                - cell "Claude 核心能力、对话技巧、日常工具使用" [ref=e523]:
+                  - paragraph [ref=e525]: Claude 核心能力、对话技巧、日常工具使用
+                - cell "高效使用 Claude 完成日常任务" [ref=e526]:
+                  - paragraph [ref=e528]: 高效使用 Claude 完成日常任务
+              - row "开发者 第1→3-7章 API 集成、Tool Use、MCP、Agentic Coding 构建 Claude 驱动的完整应用" [ref=e529]:
+                - cell "开发者" [ref=e530]:
+                  - paragraph [ref=e532]:
+                    - strong [ref=e533]: 开发者
+                - cell "第1→3-7章" [ref=e534]:
+                  - paragraph [ref=e536]: 第1→3-7章
+                - cell "API 集成、Tool Use、MCP、Agentic Coding" [ref=e537]:
+                  - paragraph [ref=e539]: API 集成、Tool Use、MCP、Agentic Coding
+                - cell "构建 Claude 驱动的完整应用" [ref=e540]:
+                  - paragraph [ref=e542]: 构建 Claude 驱动的完整应用
+              - row "企业架构师 第1→8-11→13章，附录 A/F/G 系统设计、成本优化、安全部署、快变事实核验 规划企业级 Claude 应用方案" [ref=e543]:
+                - cell "企业架构师" [ref=e544]:
+                  - paragraph [ref=e546]:
+                    - strong [ref=e547]: 企业架构师
+                - cell "第1→8-11→13章，附录 A/F/G" [ref=e548]:
+                  - paragraph [ref=e550]: 第1→8-11→13章，附录 A/F/G
+                - cell "系统设计、成本优化、安全部署、快变事实核验" [ref=e551]:
+                  - paragraph [ref=e553]: 系统设计、成本优化、安全部署、快变事实核验
+                - cell "规划企业级 Claude 应用方案" [ref=e554]:
+                  - paragraph [ref=e556]: 规划企业级 Claude 应用方案
+              - row "提示词工程师 第1-2→4-6章 提示词结构、高级技巧、多模态设计、优化方法 设计高质量的提示词系统" [ref=e557]:
+                - cell "提示词工程师" [ref=e558]:
+                  - paragraph [ref=e560]:
+                    - strong [ref=e561]: 提示词工程师
+                - cell "第1-2→4-6章" [ref=e562]:
+                  - paragraph [ref=e564]: 第1-2→4-6章
+                - cell "提示词结构、高级技巧、多模态设计、优化方法" [ref=e565]:
+                  - paragraph [ref=e567]: 提示词结构、高级技巧、多模态设计、优化方法
+                - cell "设计高质量的提示词系统" [ref=e568]:
+                  - paragraph [ref=e570]: 设计高质量的提示词系统
+        - separator [ref=e571]
+        - heading "指向标题的直接链接 推荐阅读" [level=3] [ref=e572]:
+          - link "指向标题的直接链接" [ref=e574] [cursor=pointer]:
+            - /url: "#tui-jian-yue-du"
+            - img [ref=e575]
+          - generic [ref=e577]: 推荐阅读
+        - paragraph [ref=e578]: 本书是 AI 技术丛书的一部分。以下书籍与本书形成互补：
+        - generic [ref=e581]:
+          - rowgroup [ref=e582]:
+            - row "书名 与本书的关系" [ref=e583]:
+              - columnheader "书名" [ref=e584]
+              - columnheader "与本书的关系" [ref=e585]
+          - table [ref=e586]:
+            - rowgroup [ref=e587]:
+              - row "《零基础学 AI》 AI 零基础入门，适合作为本书的前置阅读" [ref=e588]:
+                - cell "《零基础学 AI》" [ref=e589]:
+                  - paragraph [ref=e591]:
+                    - link "《零基础学 AI》" [ref=e593] [cursor=pointer]:
+                      - /url: https://yeasy.gitbook.io/ai_beginner_guide
+                      - text: 《零基础学 AI》
+                      - img [ref=e594]
+                - cell "AI 零基础入门，适合作为本书的前置阅读" [ref=e596]:
+                  - paragraph [ref=e598]: AI 零基础入门，适合作为本书的前置阅读
+              - row "《大模型提示词工程指南》 深入提示词工程的通用原理与最佳实践" [ref=e599]:
+                - cell "《大模型提示词工程指南》" [ref=e600]:
+                  - paragraph [ref=e602]:
+                    - link "《大模型提示词工程指南》" [ref=e604] [cursor=pointer]:
+                      - /url: https://yeasy.gitbook.io/prompt_engineering_guide
+                      - text: 《大模型提示词工程指南》
+                      - img [ref=e605]
+                - cell "深入提示词工程的通用原理与最佳实践" [ref=e607]:
+                  - paragraph [ref=e609]: 深入提示词工程的通用原理与最佳实践
+              - row "《大模型上下文工程权威指南》 系统掌握上下文工程，从提示词到生产级 AI 系统" [ref=e610]:
+                - cell "《大模型上下文工程权威指南》" [ref=e611]:
+                  - paragraph [ref=e613]:
+                    - link "《大模型上下文工程权威指南》" [ref=e615] [cursor=pointer]:
+                      - /url: https://yeasy.gitbook.io/context_engineering_guide
+                      - text: 《大模型上下文工程权威指南》
+                      - img [ref=e616]
+                - cell "系统掌握上下文工程，从提示词到生产级 AI 系统" [ref=e618]:
+                  - paragraph [ref=e620]: 系统掌握上下文工程，从提示词到生产级 AI 系统
+              - row "《智能体 AI 权威指南》 全面掌握智能体架构、多智能体协作与 AgentOps" [ref=e621]:
+                - cell "《智能体 AI 权威指南》" [ref=e622]:
+                  - paragraph [ref=e624]:
+                    - link "《智能体 AI 权威指南》" [ref=e626] [cursor=pointer]:
+                      - /url: https://yeasy.gitbook.io/agentic_ai_guide
+                      - text: 《智能体 AI 权威指南》
+                      - img [ref=e627]
+                - cell "全面掌握智能体架构、多智能体协作与 AgentOps" [ref=e629]:
+                  - paragraph [ref=e631]: 全面掌握智能体架构、多智能体协作与 AgentOps
+              - row "《大模型安全权威指南》 LLM 安全攻防与治理" [ref=e632]:
+                - cell "《大模型安全权威指南》" [ref=e633]:
+                  - paragraph [ref=e635]:
+                    - link "《大模型安全权威指南》" [ref=e637] [cursor=pointer]:
+                      - /url: https://yeasy.gitbook.io/ai_security_guide
+                      - text: 《大模型安全权威指南》
+                      - img [ref=e638]
+                - cell "LLM 安全攻防与治理" [ref=e640]:
+                  - paragraph [ref=e642]: LLM 安全攻防与治理
+              - row "《OpenClaw 从入门到精通》 开源自驱型智能体框架的使用与原理" [ref=e643]:
+                - cell "《OpenClaw 从入门到精通》" [ref=e644]:
+                  - paragraph [ref=e646]:
+                    - link "《OpenClaw 从入门到精通》" [ref=e648] [cursor=pointer]:
+                      - /url: https://yeasy.gitbook.io/openclaw_guide
+                      - text: 《OpenClaw 从入门到精通》
+                      - img [ref=e649]
+                - cell "开源自驱型智能体框架的使用与原理" [ref=e651]:
+                  - paragraph [ref=e653]: 开源自驱型智能体框架的使用与原理
+              - row "《大模型原理与架构》 深入理解大语言模型底层逻辑与架构" [ref=e654]:
+                - cell "《大模型原理与架构》" [ref=e655]:
+                  - paragraph [ref=e657]:
+                    - link "《大模型原理与架构》" [ref=e659] [cursor=pointer]:
+                      - /url: https://yeasy.gitbook.io/llm_internals
+                      - text: 《大模型原理与架构》
+                      - img [ref=e660]
+                - cell "深入理解大语言模型底层逻辑与架构" [ref=e662]:
+                  - paragraph [ref=e664]: 深入理解大语言模型底层逻辑与架构
+              - row "《智能体 Harness 工程指南》 深入 Claude Code 等智能体系统的 Harness 工程基础设施" [ref=e665]:
+                - cell "《智能体 Harness 工程指南》" [ref=e666]:
+                  - paragraph [ref=e668]:
+                    - link "《智能体 Harness 工程指南》" [ref=e670] [cursor=pointer]:
+                      - /url: https://yeasy.gitbook.io/harness_engineering_guide
+                      - text: 《智能体 Harness 工程指南》
+                      - img [ref=e671]
+                - cell "深入 Claude Code 等智能体系统的 Harness 工程基础设施" [ref=e673]:
+                  - paragraph [ref=e675]: 深入 Claude Code 等智能体系统的 Harness 工程基础设施
+        - separator [ref=e676]
+        - heading "指向标题的直接链接 贡献与反馈" [level=3] [ref=e677]:
+          - link "指向标题的直接链接" [ref=e679] [cursor=pointer]:
+            - /url: "#gong-xian-yu-fan-kui"
+            - img [ref=e680]
+          - generic [ref=e682]: 贡献与反馈
+        - paragraph [ref=e683]:
+          - text: 欢迎提交
+          - link "Issue" [ref=e685] [cursor=pointer]:
+            - /url: https://github.com/yeasy/claude_guide/issues
+            - text: Issue
+            - img [ref=e686]
+          - text: 或
+          - link "PR" [ref=e689] [cursor=pointer]:
+            - /url: https://github.com/yeasy/claude_guide/pulls
+            - text: PR
+            - img [ref=e690]
+          - text: ，尤其欢迎：错别字修正、失效链接修复、实践案例补充。
+        - heading "指向标题的直接链接 许可证" [level=3] [ref=e692]:
+          - link "指向标题的直接链接" [ref=e694] [cursor=pointer]:
+            - /url: "#xu-ke-zheng"
+            - img [ref=e695]
+          - generic [ref=e697]: 许可证
+        - paragraph [ref=e698]:
+          - text: 本书采用
+          - link "CC BY-NC-SA 4.0" [ref=e700] [cursor=pointer]:
+            - /url: https://creativecommons.org/licenses/by-nc-sa/4.0/
+            - text: CC BY-NC-SA 4.0
+            - img [ref=e701]
+          - text: 授权。
+      - link "下一页 第一章 认识 Claude" [ref=e704] [cursor=pointer]:
+        - /url: /claude_guide/di-yi-bu-fen-ji-chu-pian/01_intro
+        - generic [ref=e705]:
+          - generic [ref=e706]: 下一页
+          - generic [ref=e707]: 第一章 认识 Claude
+        - img [ref=e708]
+      - paragraph [ref=e711]:
+        - text: 最后更新于
+        - time [ref=e712]: 3小时前
+  - contentinfo [ref=e713]:
+    - generic [ref=e716]:
+      - radiogroup [ref=e718]:
+        - radio "切换到浅色主题" [checked] [ref=e719] [cursor=pointer]:
+          - img [ref=e720]
+        - radio "切换到系统主题" [ref=e722] [cursor=pointer]:
+          - img [ref=e723]
+        - radio "切换到深色主题" [ref=e725] [cursor=pointer]:
+          - img [ref=e726]
+      - link "GitHub" [ref=e729] [cursor=pointer]:
+        - /url: https://github.com/yeasy
+        - img [ref=e730]
+  - alert [ref=e732]

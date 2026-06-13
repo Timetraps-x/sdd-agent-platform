@@ -1,0 +1,69 @@
+contract: sdd-workflow-v1
+version: 0.5.0
+phase: 10
+name: execute
+command: commands/sdd-execute.md
+runtime_authority:
+  entry_projection: ExecuteStageWorkOrder
+  upstream_truth:
+    - accepted tasks ref/hash from runtime `tasks -> execute` handoff
+  close_command: sdd execute close --branch <branch> --json
+inputs:
+  artifacts:
+    - runtime accepted specs/<branch>/tasks.md ref/hash
+    - selected task boundary
+    - StageCollaborationContract refs under .sdd/runs/<branch>/execute/*.md
+outputs:
+  artifacts:
+    - .sdd/runs/<branch>/execute/implementation-vN.md
+    - .sdd/runs/<branch>/execute/code-review-vN.md
+    - .sdd/runs/<branch>/execute/validation-vN.md
+    - .sdd/runs/<branch>/execute/evidence-judgment-vN.md
+    - .sdd/runs/<branch>/execute/execute-manager-vN.md
+  accepted_handoff:
+    - execute -> ship
+phase_gates:
+  entry:
+    requires:
+      - accepted tasks -> execute handoff
+      - selected task with clear boundary and acceptance
+    blocks_on:
+      - blocking Task Gap
+      - missing affected_files
+      - missing validation declaration
+  exit:
+    requires:
+      - implementation evidence
+      - review decision
+      - validation evidence or documented validation gap
+      - checkpoint decision when required
+      - evidence judgment
+      - execute-manager closure request
+    accepted_by: Runtime Kernel
+execution_boundaries:
+  write_mode: foreground_only
+  background_write: false
+  debugger_max_attempts: 1
+forbidden_auto_transitions:
+  - automatic_commit
+  - automatic_push
+  - automatic_merge
+  - automatic_worktree_create
+  - background_write
+  - loop_execution
+  - execute_to_ship_without_runtime_close
+allowed_agents:
+  - scout
+  - implementer
+  - reviewer
+  - debugger
+  - validator
+  - execute-manager
+doctor_checks:
+  required_assets:
+    - commands/sdd-execute.md
+    - agents/implementer.md
+    - agents/reviewer.md
+    - agents/debugger.md
+    - agents/validator.md
+    - schemas/contracts/sdd-result-contract.md

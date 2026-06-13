@@ -1,0 +1,58 @@
+contract: sdd-workflow-v1
+version: 0.3.0
+phase: 10.15
+name: plan
+command: commands/sdd-plan.md
+runtime_entry:
+  work_order: PlanStageWorkOrderHandoff
+  stage_manager: plan-manager
+  primary_artifact: specs/<branch>/plan.md
+inputs:
+  artifacts:
+    - accepted specs/<branch>/spec.md by ref/hash
+    - specs/<branch>/plan.md
+    - templates/plan-template.md
+    - planStageWorkOrderHandoff
+outputs:
+  artifacts:
+    - specs/<branch>/plan.md
+  optional_side_evidence:
+    - .sdd/runs/<branch>/plan/plan-scout-vN.md
+    - .sdd/runs/<branch>/plan/plan-review-vN.md
+    - .sdd/runs/<branch>/plan/plan-manager-vN.md
+phase_gates:
+  entry:
+    requires:
+      - accepted spec -> plan handoff
+      - accepted spec ref/hash verified against opened spec.md
+      - runtime projection allows plan stage work
+    blocks_on:
+      - missing PlanStageWorkOrderHandoff
+      - stale or missing accepted spec ref/hash
+      - unresolved spec gap that blocks technical design
+  exit:
+    requires:
+      - concrete implementation map
+      - API / DTO / field / SQL mapping where relevant
+      - state / data / failure / rollback model where relevant
+      - risk controls tied to validation
+      - scenario validation matrix
+      - task-stage constraints without task decomposition
+      - close quality evidence declaring ready_for_tasks
+    checkpoint_required: true
+forbidden_auto_transitions:
+  - plan_to_tasks_without_runtime_close
+  - plan_to_implementation
+  - side_evidence_as_runtime_truth
+  - task_decomposition_in_plan
+allowed_agents:
+  manager: plan-manager
+  subagents:
+    - plan-scout
+    - plan-review-agent
+doctor_checks:
+  required_assets:
+    - agents/plan-manager.md
+    - agents/plan-scout.md
+    - agents/plan-review-agent.md
+    - templates/plan-template.md

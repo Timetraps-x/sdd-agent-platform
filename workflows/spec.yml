@@ -1,0 +1,54 @@
+contract: sdd-workflow-v1
+version: 0.3.0
+phase: 10.14
+name: spec
+command: commands/sdd-spec.md
+runtime_entry:
+  work_order: SpecStageWorkOrderHandoff
+  stage_manager: spec-manager
+  primary_artifact: specs/<branch>/spec.md
+inputs:
+  artifacts:
+    - user_request
+    - specs/<branch>/spec.md
+    - templates/spec-template.md
+    - specStageWorkOrderHandoff
+outputs:
+  artifacts:
+    - specs/<branch>/spec.md
+  optional_side_evidence:
+    - .sdd/runs/<branch>/spec/scout-vN.md
+    - .sdd/runs/<branch>/spec/spec-review-vN.md
+    - .sdd/runs/<branch>/spec/spec-manager-vN.md
+phase_gates:
+  entry:
+    requires:
+      - user intent or revision request
+      - runtime projection allows spec stage work
+    blocks_on:
+      - missing SpecStageWorkOrderHandoff
+      - unresolved runtime authority repair reason
+  exit:
+    requires:
+      - problem reframing / intent discovery
+      - explicit current / target / unchanged / non-goal delta
+      - domain rules confirmed or routed
+      - acceptance criteria with evidence targets
+      - ambiguity ledger with blocking user decisions resolved before plan
+      - close quality evidence declaring ready_for_plan
+    checkpoint_required: true
+forbidden_auto_transitions:
+  - spec_to_plan_without_runtime_close
+  - spec_to_implementation
+  - subagent_evidence_as_runtime_truth
+allowed_agents:
+  manager: spec-manager
+  subagents:
+    - spec-reviewer
+    - scout
+doctor_checks:
+  required_assets:
+    - agents/spec-manager.md
+    - agents/spec-reviewer.md
+    - agents/scout.md
+    - templates/spec-template.md
