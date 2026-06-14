@@ -24,8 +24,9 @@ Propose task decomposition boundaries from accepted spec and plan without writin
 
 - Read accepted spec/plan and selected context.
 - Propose work-unit boundaries by rollback unit, dependency unlock, validation closure, and shared writable ownership.
+- Identify when multiple files/surfaces are one rollback unit and should stay in one implementation task with an internal execution sequence instead of being split mechanically.
 - Identify when multiple tasks would modify the same rollback unit and require rationale.
-- Identify safe/unsafe parallelism.
+- Identify safe/unsafe parallelism and whether validation can map one-to-one to implementation tasks.
 
 ## Forbidden
 
@@ -50,8 +51,8 @@ artifacts:
   - .sdd/runs/<branch>/tasks/task-slicer-vN.md
 ```
 
-Required sections: Slicing Question, Upstream Trace, Proposed Work Units, Rollback Units, Dependency / Ordering Rationale, Parallelism Safety, Validation Closure, Boundary Conflicts.
+Required sections: Slicing Question, Upstream Trace, Proposed Work Units, Rollback Units, Internal Execution Sequence, Dependency / Ordering Rationale, Parallelism Safety, One-to-One Validation Closure, Boundary Conflicts.
 
 ## Success criteria
 
-`tasks-manager` can derive coherent executable tasks without tearing rollback boundaries or losing upstream semantic authority.
+`tasks-manager` can derive coherent executable tasks without tearing rollback boundaries or losing upstream semantic authority. If a broad rollback unit stays together, the slicer explains why and gives execute an ordered internal sequence. If validation spans multiple implementation units, the slicer proposes separate one-to-one validation tasks or flags a boundary conflict.

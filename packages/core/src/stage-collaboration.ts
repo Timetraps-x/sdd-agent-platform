@@ -11,7 +11,7 @@ import type { RunStateLifecycleDecisionRecord } from './run-state/model.js';
 import { normalizePortablePath } from './path-safety.js';
 import { getBranchStageEvidenceDir, normalizeBranchStageEvidenceRef, toBranchStageEvidenceRef } from './runtime-paths.js';
 import { resolveSddContext } from './sdd-docs/context.js';
-import { evaluatePlanArtifactDepth, evaluateSpecArtifactDepth, evaluateTasksArtifactDepth, formatArtifactDepthBlockingIssues } from './sdd-docs/artifact-depth.js';
+import { evaluatePlanArtifactDepth, evaluateSpecArtifactDepth, formatArtifactDepthBlockingIssues } from './sdd-docs/artifact-depth.js';
 import { hashDocumentContent, hashSemanticDocument, hashTasksContract } from './sdd-docs/document-hashes.js';
 import { parseSddTasksMarkdown } from './sdd-docs/task-parser.js';
 import { EXECUTION_LANE_PROJECTION_TYPE, TASK_DEPENDENCY_GRAPH_PROJECTION_TYPE, TASK_UNIT_PROJECTION_TYPE, executionLaneScopeKey, readTaskDependencyGraphProjection, taskDependencyGraphScopeKey, type ExecutionLaneProjection, type TaskUnitProjection } from './task-execution-contract.js';
@@ -3471,17 +3471,22 @@ async function validateAcceptedTasksArtifact(projectRoot: string, input: TasksAr
     );
   }
 
+  const tasksPath = path.join(projectRoot, 'specs', input.partition, 'tasks.md');
+  const content = await readOptionalText(tasksPath);
   const boundaryFacts = input.closureRequest?.runtimeCloseBoundaryFacts;
   if (!boundaryFacts || boundaryFacts.contract !== 'sdd-tasks-runtime-close-boundary-facts-v1') {
+    const closeEvidenceErrors: string[] = [];
+    if (content !== null) {
+      validateTasksDepthSignals(content, closeEvidenceErrors);
+    }
+    const closeEvidenceExplanation = closeEvidenceErrors.join('\n');
     return rejectedTasksArtifact(
       'not_accepted_wrong_ref',
       'invalid_proposal',
-      'Tasks close request is missing runtime boundary facts for final tasks.md V2.',
+      closeEvidenceExplanation || 'Tasks close request is missing runtime boundary facts for final tasks.md V2.',
       'Submit finalTasksRef/finalTasksHash, acceptedSpecRef, acceptedPlanRef, taskUnitCount, dependencyGraphStatus, validationSignalsStatus, reviewSignal, and blockingBeforeExecuteCount=0.'
     );
   }
-  const tasksPath = path.join(projectRoot, 'specs', input.partition, 'tasks.md');
-  const content = await readOptionalText(tasksPath);
   if (content === null) {
     return rejectedTasksArtifact(
       'not_accepted_missing_tasks',
@@ -5482,16 +5487,19 @@ function hasScoutResolutionSignal(implementationMap: string, openQuestions: stri
 }
 
 
-function extractMarkdownSection(content: string, section: string): string | null {
-  const escaped = escapeRegex(section).replace(/\s+/g, '\\s+');
-  const match = new RegExp(`^##\\s+(?:\\d+(?:\\.\\d+)*\\.?\\s+)?${escaped}\\s*$`, 'im').exec(content);
-  if (!match) {
-    return null;
+function extractMarkdownSection(content: string, section: string | string[]): string | null {
+  for (const sectionName of Array.isArray(section) ? section : [section]) {
+    const escaped = escapeRegex(sectionName).replace(/\s+/g, '\\s+');
+    const match = new RegExp(`^##\\s+(?:\\d+(?:\\.\\d+)*\\.?\\s+)?${escaped}\\s*$`, 'im').exec(content);
+    if (!match) {
+      continue;
+    }
+    const start = match.index + match[0].length;
+    const rest = content.slice(start);
+    const next = /^##\s+/im.exec(rest);
+    return (next ? rest.slice(0, next.index) : rest).trim();
   }
-  const start = match.index + match[0].length;
-  const rest = content.slice(start);
-  const next = /^##\s+/im.exec(rest);
-  return (next ? rest.slice(0, next.index) : rest).trim();
+  return null;
 }
 
 function validateTasksDocumentV2(content: string, tasksPath = 'tasks.md'): string[] {
@@ -5500,19 +5508,18 @@ function validateTasksDocumentV2(content: string, tasksPath = 'tasks.md'): strin
     errors.push('missing contract: sdd-tasks-doc-v2');
   }
   const requiredSections = [
-    'Split Basis',
-    'Execution Order Overview',
-    'Implementation Tasks',
-    'Validation Tasks',
-    'Task Dependencies and Handoff',
-    'Coverage Check',
-    'Open Execution Questions',
-    'Tasks Close Quality Evidence'
+    ['Split Basis', 'Task Split Basis', 'Work Unit Split Basis'],
+    ['Execution Order Overview'],
+    ['Implementation Tasks', 'Implementation Work Units', 'Implementation Task Units'],
+    ['Validation Tasks', 'Validation Work Units', 'Validation Task Units'],
+    ['Task Dependencies and Handoff', 'Dependencies and Validation Handoff', 'Task Dependency and Validation Handoff'],
+    ['Coverage Check'],
+    ['Open Execution Questions', 'Open Questions', 'Execution Questions'],
+    ['Tasks Close Quality Evidence', 'Close Quality Evidence']
   ];
-  for (const section of requiredSections) {
-    const escaped = escapeRegex(section).replace(/\s+/g, '\\s+');
-    if (!new RegExp(`^##\\s+(?:\\d+(?:\\.\\d+)*\\.?\\s+)?${escaped}\\s*$`, 'im').test(content)) {
-      errors.push(`missing section: ${section}`);
+  for (const sectionAliases of requiredSections) {
+    if (!hasMarkdownSection(content, sectionAliases)) {
+      errors.push(`missing section: ${sectionAliases[0]}`);
     }
   }
   const forbiddenSections = [/^##\s+(?:\d+(?:\.\d+)*\.?\s+)?Implementation Diff\s*$/im, /^##\s+(?:\d+(?:\.\d+)*\.?\s+)?Validation Results\s*$/im, /^##\s+(?:\d+(?:\.\d+)*\.?\s+)?Runtime Gate Metadata\s*$/im, /^##\s+(?:\d+(?:\.\d+)*\.?\s+)?Subagent Trace\s*$/im, /^##\s+(?:\d+(?:\.\d+)*\.?\s+)?Long-Term Backlog\s*$/im];
@@ -5595,13 +5602,28 @@ function validateTasksDocumentV2(content: string, tasksPath = 'tasks.md'): strin
   if (!hasValidationTask) {
     errors.push('missing validation task');
   }
+  errors.push(...validateTaskValidationTopology(parsed.tasks));
   validateTasksDepthSignals(content, errors);
-  errors.push(...formatArtifactDepthBlockingIssues(evaluateTasksArtifactDepth(content)));
   errors.push(...taskDependencyCycleErrors(parsed.tasks));
   return errors;
 }
 
-function validateTasksDepthSignals(_content: string, errors: string[]): void {
+function validateTasksDepthSignals(content: string, errors: string[]): void {
+  const closeEvidence = extractMarkdownSection(content, ['Tasks Close Quality Evidence', 'Close Quality Evidence']) ?? '';
+  if (!hasTaskReviewVerdict(closeEvidence) || !hasTaskReviewReconciliation(closeEvidence)) {
+    errors.push('tasks close quality evidence must include task-review-agent verdict and tasks-manager review reconciliation');
+  }
+  if (!/downstream_execution_guesswork_remaining\s*:\s*\[\s*\]/i.test(closeEvidence)) {
+    errors.push('tasks close quality evidence must declare downstream_execution_guesswork_remaining: []');
+  }
+}
+
+function hasTaskReviewVerdict(section: string): boolean {
+  return /task-review-agent\s+(?:verdict|review)|review(?:_|\s+)signal|reviewed by task-review-agent/i.test(section);
+}
+
+function hasTaskReviewReconciliation(section: string): boolean {
+  return /review(?:_|\s+)reconciliation|tasks-manager\s+(?:review\s+)?reconciliation|tasks-manager\s+(?:resolved|adjudicated)|review findings? reconciled|blocking findings resolved|task-review-agent findings resolved/i.test(section);
 }
 
 function hasWorkUnitContextDepth(section: string): boolean {
@@ -5635,6 +5657,51 @@ function hasValidationExpectedResultDepth(section: string): boolean {
 function hasFailureRouteDepth(section: string): boolean {
   return /failure routing|failure route|return to|plan repair|spec\/user decision|environment diagnostic|tasks repair/i.test(section);
 }
+
+function hasMarkdownSection(content: string, sectionAliases: string[]): boolean {
+  return sectionAliases.some((section) => {
+    const escaped = escapeRegex(section).replace(/\s+/g, '\\s+');
+    return new RegExp(`^##\\s+(?:\\d+(?:\\.\\d+)*\\.?\\s+)?${escaped}\\s*$`, 'im').test(content);
+  });
+}
+
+function validateTaskValidationTopology(tasks: Array<{ id: string; taskClass: string | null; validationHandoff: string[]; dependsOn: string[]; rawMetadata: Record<string, unknown> }>): string[] {
+  const taskIds = new Set(tasks.map((task) => task.id));
+  if (taskIds.size !== tasks.length) {
+    return [];
+  }
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
+  const errors: string[] = [];
+
+  for (const task of tasks) {
+    if (task.taskClass === 'implementation') {
+      if (task.validationHandoff.length !== 1) {
+        errors.push(`task ${task.id} must hand off to exactly one validation task`);
+        continue;
+      }
+      const validationTask = taskById.get(task.validationHandoff[0]);
+      const validatesTasks = validationTask ? metadataNamedListValue(validationTask.rawMetadata, ['validatesImplementationTasks', 'validates_implementation_tasks']) : [];
+      if (validationTask && (validatesTasks.length !== 1 || validatesTasks[0] !== task.id)) {
+        errors.push(`task ${task.id} validation handoff ${validationTask.id} must validate exactly ${task.id}`);
+      }
+    }
+
+    if (task.taskClass === 'validation') {
+      const validatesTasks = metadataNamedListValue(task.rawMetadata, ['validatesImplementationTasks', 'validates_implementation_tasks']);
+      if (validatesTasks.length !== 1) {
+        errors.push(`task ${task.id} must validate exactly one implementation task`);
+        continue;
+      }
+      const implementationTask = taskById.get(validatesTasks[0]);
+      if (implementationTask?.taskClass === 'implementation' && (implementationTask.validationHandoff.length !== 1 || implementationTask.validationHandoff[0] !== task.id)) {
+        errors.push(`task ${task.id} validates ${implementationTask.id} but ${implementationTask.id} must hand off only to ${task.id}`);
+      }
+    }
+  }
+
+  return errors;
+}
+
 
 function taskDependencyCycleErrors(tasks: Array<{ id: string; dependsOn: string[] }>): string[] {
   const taskIds = new Set(tasks.map((task) => task.id));

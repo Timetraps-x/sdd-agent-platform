@@ -203,6 +203,68 @@ None.
   assert.deepEqual(formatArtifactDepthBlockingIssues(issues).map((item) => item.replace(/:.*/, '')), ['blocker', 'blocker']);
 });
 
+test('tasks artifact depth accepts oversized slice when tasks-manager records keep-together decision', () => {
+  const issues = evaluateTasksArtifactDepth(`---
+contract: sdd-tasks-doc-v2
+---
+
+# Reviewed Tasks
+
+## Split Basis
+
+Tasks-manager reviewed the split decision: keep together as one backend/runtime rollback unit because Controller, Service, Mapper, DTO, VO, XML, and SQL must be reverted together. Internal order: controller route, service read model, mapper XML, SQL filters, DTO/VO wiring.
+
+## Implementation Tasks
+
+### T1 — Implement report read model
+
+Why this task exists: implements PLAN-1. Work-unit context: the backend/runtime rollback unit must stay together. Plan decision: preserve existing controller ownership. Risk: execute must not reinterpret SQL ownership.
+
+Change Controller, Service, Mapper, DTO, VO, mapper XML, SQL, JSP, and UI configuration in one task. Affected surfaces: ReportController, ReportService, ReportMapper, ReportDTO, ReportVO, mapper XML, permission SQL, JSP, and UI route.
+
+\`\`\`sdd-task
+id: T1
+status: pending
+taskClass: implementation
+unitType: core
+wave: 1
+validationHandoff:
+  - T2
+\`\`\`
+
+## Validation Tasks
+
+### T2 — Validate report read model
+
+Expected result: report rows match the accepted plan. Evidence is enough when SQL/API review proves the read model; does not prove release readiness.
+
+\`\`\`sdd-task
+id: T2
+status: pending
+taskClass: validation
+unitType: validation
+wave: 2
+validatesImplementationTasks:
+  - T1
+\`\`\`
+
+## Task Dependencies and Handoff
+
+T2 depends on T1.
+
+## Open Execution Questions
+
+No blocking execution questions. Failure route: tasks repair, plan repair, spec/user decision, or environment diagnostic.
+
+## Tasks Close Quality Evidence
+
+- downstream_execution_guesswork_remaining: []
+`);
+
+  assert.equal(issues.some((issue) => issue.code === 'tasks.review.split_adjudication_missing'), false);
+  assert.deepEqual(formatArtifactDepthBlockingIssues(issues), []);
+});
+
 test('artifact depth keeps advisory and warning diagnostics out of blocking formatter', () => {
   const specIssues = evaluateSpecArtifactDepth(`---
 contract: sdd-spec-doc-v3

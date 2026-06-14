@@ -211,6 +211,10 @@ test('AI projection exposes execute as public lifecycle command', () => {
   assert.match(tasksEntry?.content ?? '', /task-review-agent/);
   assert.match(tasksEntry?.content ?? '', /TOO_THIN_FOR_EXECUTE/);
   assert.match(tasksEntry?.content ?? '', /missing failure routes/);
+  assert.match(tasksEntry?.content ?? '', /internal execution sequence/);
+  assert.match(tasksEntry?.content ?? '', /one-to-one validation task/);
+  assert.match(tasksEntry?.content ?? '', /Do not mechanically split by file type/);
+  assert.match(tasksEntry?.content ?? '', /many-to-one validation/);
   assert.doesNotMatch(tasksEntry?.content ?? '', /typed execution topology contract/);
   assert.doesNotMatch(executeEntry.content, /requiredCommands\[\]/);
   assert.equal(doEntry, undefined);

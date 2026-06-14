@@ -843,25 +843,133 @@ test('tasks closure accepts warning-only artifact-depth diagnostics without clos
   }
 });
 
-test('tasks closure rejects design guesswork leaked to execute as blocker', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'sdd-tasks-closure-design-leak-'));
+test('tasks closure accepts semantic section aliases without fixed-heading close trap', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-tasks-closure-section-aliases-'));
   try {
     await initProject(root);
     const riskDecision = decision('full', ['spec', 'plan', 'tasks', 'execute', 'ship']);
-    await writeAcceptedPlanClosure(root, riskDecision, 'run-plan-ready-for-tasks-design-leak');
-    const tasksContent = warningOnlyTasks().replace('Change only packages/core/src/example.ts.', 'Implementation will determine the final SQL join and response fields.');
+    await writeAcceptedPlanClosure(root, riskDecision, 'run-plan-ready-for-tasks-section-aliases');
+    const tasksContent = reviewedTasks()
+      .replace('## 1. Split Basis', '## 1. Work Unit Split Basis')
+      .replace('## 3. Implementation Tasks', '## 3. Implementation Work Units')
+      .replace('## 4. Validation Tasks', '## 4. Validation Work Units')
+      .replace('## 5. Task Dependencies and Handoff', '## 5. Dependencies and Validation Handoff')
+      .replace('## 7. Open Execution Questions', '## 7. Open Questions')
+      .replace('## 8. Tasks Close Quality Evidence', '## 8. Close Quality Evidence');
+    const tasksHash = hashDocumentContent(tasksContent);
     await writeFile(path.join(root, 'specs', 'master', 'tasks.md'), tasksContent, 'utf8');
 
     const closure = await reconcileTasksCollaborationClosure(root, {
       decision: riskDecision,
       generatedAt,
-      runId: 'run-tasks-design-leak-closure',
+      runId: 'run-tasks-section-aliases-closure',
+      outputCloseRequest: tasksOutputCloseRequest()
+    });
+
+    assert.equal(closure.adjudication.health, 'ready_for_execute');
+    assert.equal(closure.acceptedTasksRef?.hash, tasksHash);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('tasks closure rejects ambiguous many-to-one validation mapping', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-tasks-closure-ambiguous-validation-'));
+  try {
+    await initProject(root);
+    const riskDecision = decision('full', ['spec', 'plan', 'tasks', 'execute', 'ship']);
+    await writeAcceptedPlanClosure(root, riskDecision, 'run-plan-ready-for-tasks-ambiguous-validation');
+    const tasksContent = reviewedTasks().replace('validationHandoff:\n  - T4', 'validationHandoff:\n  - T3');
+    await writeFile(path.join(root, 'specs', 'master', 'tasks.md'), tasksContent, 'utf8');
+
+    const closure = await reconcileTasksCollaborationClosure(root, {
+      decision: riskDecision,
+      generatedAt,
+      runId: 'run-tasks-ambiguous-validation-closure',
       outputCloseRequest: tasksOutputCloseRequest()
     });
     const handoff = await readWorkflowHandoffProjection(root, riskDecision.scope, 'tasks', 'execute');
 
     assert.equal(closure.adjudication.health, 'rejected');
-    assert.match(closure.adjudication.rejection?.explanation ?? '', /blocker:tasks\.plan_repair\.design_guesswork_leaked_to_execute/);
+    assert.match(closure.adjudication.rejection?.explanation ?? '', /must validate exactly|must hand off only/);
+    assert.equal(handoff, null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('tasks closure accepts broad execution slice after task-review reconciliation', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-tasks-closure-reviewed-broad-slice-'));
+  try {
+    await initProject(root);
+    const riskDecision = decision('full', ['spec', 'plan', 'tasks', 'execute', 'ship']);
+    await writeAcceptedPlanClosure(root, riskDecision, 'run-plan-ready-for-tasks-reviewed-broad-slice');
+    const tasksContent = oversizedCoarseTasks();
+    const tasksHash = hashDocumentContent(tasksContent);
+    await writeFile(path.join(root, 'specs', 'master', 'tasks.md'), tasksContent, 'utf8');
+
+    const closure = await reconcileTasksCollaborationClosure(root, {
+      decision: riskDecision,
+      generatedAt,
+      runId: 'run-tasks-reviewed-broad-slice-closure',
+      outputCloseRequest: tasksOutputCloseRequest()
+    });
+    const handoff = await readWorkflowHandoffProjection(root, riskDecision.scope, 'tasks', 'execute');
+
+    assert.equal(closure.adjudication.health, 'ready_for_execute');
+    assert.equal(closure.acceptedTasksRef?.hash, tasksHash);
+    assert.equal(handoff?.payload.toStage, 'execute');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('tasks closure rejects missing task-review reconciliation evidence', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-tasks-closure-missing-review-reconciliation-'));
+  try {
+    await initProject(root);
+    const riskDecision = decision('full', ['spec', 'plan', 'tasks', 'execute', 'ship']);
+    await writeAcceptedPlanClosure(root, riskDecision, 'run-plan-ready-for-tasks-missing-review-reconciliation');
+    const tasksContent = reviewedTasks()
+      .replace('- task-review-agent verdict: approved\n', '')
+      .replace('- review_reconciliation: blocking findings resolved; review_blockers_remaining: []\n', '');
+    await writeFile(path.join(root, 'specs', 'master', 'tasks.md'), tasksContent, 'utf8');
+
+    const closure = await reconcileTasksCollaborationClosure(root, {
+      decision: riskDecision,
+      generatedAt,
+      runId: 'run-tasks-missing-review-reconciliation-closure',
+      outputCloseRequest: tasksOutputCloseRequest()
+    });
+    const handoff = await readWorkflowHandoffProjection(root, riskDecision.scope, 'tasks', 'execute');
+
+    assert.equal(closure.adjudication.health, 'rejected');
+    assert.match(closure.adjudication.rejection?.explanation ?? '', /task-review-agent verdict and tasks-manager review reconciliation/);
+    assert.equal(handoff, null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('tasks closure rejects manager-declared execution guesswork before execute', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-tasks-closure-execution-guesswork-'));
+  try {
+    await initProject(root);
+    const riskDecision = decision('full', ['spec', 'plan', 'tasks', 'execute', 'ship']);
+    await writeAcceptedPlanClosure(root, riskDecision, 'run-plan-ready-for-tasks-execution-guesswork');
+    const tasksContent = warningOnlyTasks().replace('- downstream_execution_guesswork_remaining: []', '- downstream_execution_guesswork_remaining: ["SQL join and response fields unresolved"]');
+    await writeFile(path.join(root, 'specs', 'master', 'tasks.md'), tasksContent, 'utf8');
+
+    const closure = await reconcileTasksCollaborationClosure(root, {
+      decision: riskDecision,
+      generatedAt,
+      runId: 'run-tasks-execution-guesswork-closure',
+      outputCloseRequest: tasksOutputCloseRequest()
+    });
+    const handoff = await readWorkflowHandoffProjection(root, riskDecision.scope, 'tasks', 'execute');
+
+    assert.equal(closure.adjudication.health, 'rejected');
+    assert.match(closure.adjudication.rejection?.explanation ?? '', /downstream_execution_guesswork_remaining/);
     assert.equal(handoff, null);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -2193,7 +2301,7 @@ Forbidden: task IDs, task lists, execution waves, dependency graph, taskClass, s
 function reviewedTasks(options: { duplicate?: boolean; completed?: boolean; includeValidation?: boolean } = {}): string {
   const secondId = options.duplicate ? 'T1' : 'T2';
   const status = options.completed ? 'completed' : 'pending';
-  const validationTask = reviewedValidationTask(status, secondId);
+  const validationTasks = `${reviewedValidationTask(status, 'T1', 'T3', 'packages/core/src/example.ts', 'REQ-1', 'AC-1', 'PLAN-1')}${reviewedValidationTask(status, secondId, 'T4', 'packages/core/src/example-2.ts', 'REQ-2', 'AC-2', 'PLAN-2')}`;
   return `---
 contract: sdd-tasks-doc-v2
 title: Reviewed test tasks
@@ -2210,7 +2318,7 @@ The tasks are split from the accepted spec and plan into implementation work fir
 | Wave | Tasks | Type | Why now |
 |---|---|---|---|
 | 1 | T1, ${secondId} | implementation | Implement the accepted plan boundaries before validation. |
-| 2 | T3 | validation | Validate the accepted implementation outputs after T1 and ${secondId}. |
+| 2 | T3, T4 | validation | Validate each accepted implementation rollback unit one-to-one after T1 and ${secondId}. |
 
 ## 3. Implementation Tasks
 
@@ -2314,7 +2422,7 @@ Covers REQ-2 and contributes to AC-2.
 
 **Plan context**
 
-Keep the implementation inside PLAN-2 and hand the result to T3 for validation.
+Keep the implementation inside PLAN-2 and hand the result to T4 for validation.
 
 **Implementation scope**
 
@@ -2329,15 +2437,15 @@ Keep the implementation inside PLAN-2 and hand the result to T3 for validation.
 **Completion evidence**
 
 - Code review confirms the ${secondId} boundary and basic code sanity passes.
-- Observable completion means the affected area is updated and ready for T3; what does not count as completion is running only the final validation without implementation evidence.
+- Observable completion means the affected area is updated and ready for T4; what does not count as completion is running only the final validation without implementation evidence.
 
 **Handoff**
 
-${secondId} hands off to T3 for validation.
+${secondId} hands off to T4 for validation.
 
 **Rollback unit**
 
-${secondId} rollback unit is packages/core/src/example-2.ts; it is reverted together with T3 evidence if validation shows this boundary caused failure.
+${secondId} rollback unit is packages/core/src/example-2.ts; it is reverted together with T4 evidence if validation shows this boundary caused failure.
 
 \`\`\`sdd-task
 id: ${secondId}
@@ -2347,7 +2455,7 @@ unitType: core
 wave: 1
 dependencies: []
 validationHandoff:
-  - T3
+  - T4
 routingHints:
   - runtime
   - backend
@@ -2378,21 +2486,21 @@ Implement only the reviewed ${secondId} boundary with allowed files and forbidde
 
 #### Acceptance
 
-- AC-2 is handed off to T3 for validation.
+- AC-2 is handed off to T4 for validation.
 
 ## 4. Validation Tasks
 
-${validationTask}## 5. Task Dependencies and Handoff
+${validationTasks}## 5. Task Dependencies and Handoff
 
-T1 and ${secondId} run in Wave 1 because they unlock independent implementation surfaces. T3 depends on both implementation tasks because it performs the validation judgment after completion evidence exists. Parallel execution is safe only while the two rollback units stay separate.
+T1 and ${secondId} run in Wave 1 because they unlock independent implementation surfaces. T3 depends on T1, and T4 depends on ${secondId}, because validation must map one-to-one to each implementation rollback unit. Parallel implementation is safe only while the two rollback units stay separate.
 
 ## 6. Coverage Check
 
 | Source | Covered by | Work-unit rationale | Completion / validation evidence |
 |---|---|---|---|
 | REQ-1 / AC-1 | T1, T3 | PLAN-1 implementation plus independent validation | T1 completion evidence and T3 expected result |
-| REQ-2 / AC-2 | ${secondId}, T3 | PLAN-2 implementation plus independent validation | ${secondId} completion evidence and T3 expected result |
-| PLAN-1 / PLAN-2 | T1, ${secondId}, T3 | plan decisions mapped to rollback-separated tasks | validation handoff verifies both work units |
+| REQ-2 / AC-2 | ${secondId}, T4 | PLAN-2 implementation plus independent validation | ${secondId} completion evidence and T4 expected result |
+| PLAN-1 / PLAN-2 | T1, ${secondId}, T3, T4 | plan decisions mapped to rollback-separated tasks | validation handoff verifies each work unit one-to-one |
 
 ## 7. Open Execution Questions
 
@@ -2408,6 +2516,8 @@ No blocking execution questions before execute. Failures route to implementation
 - completion_evidence_defined: true
 - validation_expected_results_defined: true
 - failure_routes_defined: true
+- task-review-agent verdict: approved
+- review_reconciliation: blocking findings resolved; review_blockers_remaining: []
 - downstream_execution_guesswork_remaining: []
 - ready_for_execute: true
 `;
@@ -2507,26 +2617,39 @@ function warningOnlyTasks(): string {
     '',
     '## Tasks Close Quality Evidence',
     '',
+    '- task-review-agent verdict: approved',
+    '- review_reconciliation: blocking findings resolved; review_blockers_remaining: []',
     '- downstream_execution_guesswork_remaining: []',
     ''
   ].join('\n');
 }
 
-function reviewedValidationTask(status: string, secondId = 'T2'): string {
-  return `### T3 — Validate reviewed implementation
+function oversizedCoarseTasks(): string {
+  return warningOnlyTasks()
+    .replace(
+      'Change only packages/core/src/example.ts.',
+      'Change Controller, Service, Mapper, DTO, VO, mapper XML, SQL, JSP, and UI configuration in one task. Affected surfaces: ReportController, ReportService, ReportMapper, ReportDTO, ReportVO, mapper XML, permission SQL, JSP, and UI route.'
+    )
+    .replace(
+      'Start from the existing minimal report path. Change only packages/core/src/example.ts and do not modify unrelated runtime storage.',
+      'Start from the existing report path. Change backend API, service logic, mapper SQL, XML wiring, permission SQL, JSP, and UI route in this one task. Do not modify unrelated runtime storage.'
+    );
+}
 
-**Type**: validation  
-**Execution order**: Wave 2  
-**Dependencies**: T1, ${secondId}  
+function reviewedValidationTask(status: string, implementationId: string, validationId: string, affectedFile: string, sourceRequirement: string, acceptanceRef: string, planRef: string): string {
+  return `### ${validationId} — Validate ${implementationId} output
 
-**Validates implementation tasks**
+**Type**: validation<br>
+**Execution order**: Wave 2<br>
+**Dependencies**: ${implementationId}
 
-- T1
-- ${secondId}
+**Validates implementation task**
+
+- ${implementationId}
 
 **Validation target**
 
-Validate AC-1 and AC-2 against the implementation outputs from T1 and ${secondId}; expected result is that targeted tests pass and acceptance behavior matches the accepted plan.
+Validate ${acceptanceRef} against the implementation output from ${implementationId}; expected result is that targeted tests pass and acceptance behavior matches the accepted plan.
 
 **Validation method**
 
@@ -2534,64 +2657,54 @@ Validate AC-1 and AC-2 against the implementation outputs from T1 and ${secondId
 
 **Pass criteria**
 
-The targeted validation passes, no blocking acceptance gap remains, and evidence is enough to accept the implementation tasks; it does not prove unrelated release readiness.
+The targeted validation passes, no blocking acceptance gap remains, and evidence is enough to accept ${implementationId}; it does not prove unrelated release readiness.
 
 **Failure routing**
 
-- Runtime behavior failures return to T1 or ${secondId} based on changed area.
+- Runtime behavior failures return to ${implementationId}.
 - Boundary errors route to tasks repair; missing technical design routes to plan repair; unclear business rule routes to spec/user decision; environment failures route to diagnostic handling.
 
 \`\`\`sdd-task
-id: T3
+id: ${validationId}
 status: ${status}
 taskClass: validation
 unitType: validation
 wave: 2
 dependencies:
-  - T1
-  - ${secondId}
+  - ${implementationId}
 validatesImplementationTasks:
-  - T1
-  - ${secondId}
+  - ${implementationId}
 routingHints:
   - validation
 affectedAreas:
-  - packages/core/src/example.ts
-  - packages/core/src/example-2.ts
+  - ${affectedFile}
 sourceRequirements:
-  - REQ-1
-  - REQ-2
+  - ${sourceRequirement}
 sourceAcceptanceCriteria:
-  - AC-1
-  - AC-2
+  - ${acceptanceRef}
 planRefs:
-  - PLAN-1
-  - PLAN-2
+  - ${planRef}
 change_surface: backend_only
 depends_on:
-  - T1
-  - ${secondId}
+  - ${implementationId}
 affected_files:
-  - packages/core/src/example.ts
-  - packages/core/src/example-2.ts
+  - ${affectedFile}
 validation:
   - npm test
 risk: []
 acceptance_refs:
-  - AC-1
-  - AC-2
+  - ${acceptanceRef}
 plan_refs:
-  - PLAN-1
-  - PLAN-2
+  - ${planRef}
 \`\`\`
 
 #### Boundary
 
-Validate only accepted implementation task output.
+Validate only ${implementationId} output.
 
 #### Acceptance
 
-- AC-1 and AC-2 are validated.
+- ${acceptanceRef} is validated.
 
 `;
 }

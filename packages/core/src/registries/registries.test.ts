@@ -211,6 +211,31 @@ test('Phase 7.6 agent capability catalog routes domains and material packs witho
   }
 });
 
+test('task agents expose executable task brief and validation mapping capabilities', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-task-agent-registry-'));
+  try {
+    await initProject(root);
+    const tasksManager = await inspectAgentRegistryEntry(root, 'tasks-manager');
+    const taskSlicer = await inspectAgentRegistryEntry(root, 'task-slicer');
+    const taskReviewAgent = await inspectAgentRegistryEntry(root, 'task-review-agent');
+
+    assert.equal(tasksManager?.capabilities.includes('internal execution sequence framing'), true);
+    assert.equal(tasksManager?.capabilities.includes('one-to-one validation mapping'), true);
+    assert.match(tasksManager?.verificationExpectation ?? '', /internal sequence/);
+    assert.match(tasksManager?.verificationExpectation ?? '', /one-to-one validation/);
+    assert.equal(taskSlicer?.capabilities.includes('internal sequence analysis'), true);
+    assert.equal(taskSlicer?.capabilities.includes('one-to-one validation closure analysis'), true);
+    assert.match(taskSlicer?.verificationExpectation ?? '', /internal sequence/);
+    assert.match(taskSlicer?.verificationExpectation ?? '', /one-to-one validation closure/);
+    assert.equal(taskReviewAgent?.capabilities.includes('internal sequence review'), true);
+    assert.equal(taskReviewAgent?.capabilities.includes('one-to-one validation mapping review'), true);
+    assert.match(taskReviewAgent?.verificationExpectation ?? '', /oversized tasks without sequence/);
+    assert.match(taskReviewAgent?.verificationExpectation ?? '', /many-to-one validation/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('doctor reports Phase 7.6 agent capability catalog visibility', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sdd-phase76-capability-doctor-'));
   try {

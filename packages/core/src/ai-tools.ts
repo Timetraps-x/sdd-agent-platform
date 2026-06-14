@@ -194,11 +194,13 @@ Workflow:
 
 1. Verify opened \`specs/<partition>/spec.md\` and \`specs/<partition>/plan.md\` content hashes match \`tasksStageWorkOrderHandoff.acceptedSpecRef\` and \`acceptedPlanRef\`.
 2. Build coverage across requirements, acceptance criteria, plan decisions, risks, and non-goals.
-3. Write or refine \`specs/<branch>/tasks.md\` using the chain: plan decision -> work-unit boundary -> dependency / rollback rationale -> completion evidence -> failure route.
-4. Use \`task-slicer\` when rollback unit, dependency unlock, validation closure, shared writable ownership, or parallelism safety is unclear.
-5. Use \`task-review-agent\` to detect \`TOO_THIN_FOR_EXECUTE\`, \`CHECKLIST_TASKS\`, \`SCHEMA_FIRST_TASKS\`, \`BOUNDARY_CONFLICT\`, \`VALIDATION_INSUFFICIENT\`, scope expansion, missing expected results, and missing failure routes.
-6. Each task must include readable work-unit context, upstream trace, allowed and forbidden modification boundaries, rollback unit, dependency rationale, completion evidence, validation expected result, and failure route; \`sdd-task\` metadata supports routing but cannot replace task substance.
-7. Run \`sdd tasks close --branch <branch> --json\`; accepted tasks ref/hash is handed off to execute and materialized into a minimal task routing/read model.
+3. Write or refine \`specs/<branch>/tasks.md\` using the chain: plan decision -> work-unit boundary -> dependency / rollback rationale -> internal execution sequence -> completion evidence -> one-to-one validation task -> failure route.
+4. Do not mechanically split by file type. If backend Java, SQL, XML/Dubbo wiring, UI/config, or other surfaces are one rollback unit, keep them in one implementation task and write ordered internal steps for execute.
+5. Every implementation task must hand off to exactly one validation task, and every validation task must validate exactly one implementation task; split broad validation scenarios into per-task checks instead of many-to-one mappings.
+6. Use \`task-slicer\` when rollback unit, dependency unlock, validation closure, shared writable ownership, or parallelism safety is unclear.
+7. Use \`task-review-agent\` to detect \`TOO_THIN_FOR_EXECUTE\`, \`CHECKLIST_TASKS\`, \`SCHEMA_FIRST_TASKS\`, \`BOUNDARY_CONFLICT\`, \`VALIDATION_INSUFFICIENT\`, oversized-without-sequence, many-to-one validation, scope expansion, missing expected results, and missing failure routes.
+8. Each implementation task must include readable work-unit context, upstream trace, allowed and forbidden modification boundaries, rollback unit, internal sequence when broad, dependency rationale, completion evidence, one-to-one validation handoff, and failure route; \`sdd-task\` metadata supports routing but cannot replace task substance.
+9. Run \`sdd tasks close --branch <branch> --json\`; accepted tasks ref/hash is handed off to execute and materialized into a minimal task routing/read model.
 
 Do not implement code, run validation commands, silently advance to execute, expose removed verification routes as public lifecycle stages, write candidate/analyzer wording or obligation/projection payloads into tasks.md, or let runtime author Markdown.`
       },

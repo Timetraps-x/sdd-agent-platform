@@ -1406,9 +1406,13 @@ test('CLI execute routes stale accepted tasks back to tasks close', async () => 
   const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
   try {
     await initProject(root);
-    await writeBranchDocs(root, 'feature', validTaskMarkdown('T1', []));
+    await writeBranchDocs(root, 'feature', validTasksMarkdown());
+    const acceptedSpec = await readFile(path.join(root, 'specs', 'feature', 'spec.md'), 'utf8');
+    const acceptedPlan = await readFile(path.join(root, 'specs', 'feature', 'plan.md'), 'utf8');
+    await recordWorkflowHandoffProjection(root, acceptedPlanHandoff('feature', hashTestDocument(acceptedSpec), hashTestDocument(acceptedPlan)));
     const acceptedTasks = await readFile(path.join(root, 'specs', 'feature', 'tasks.md'), 'utf8');
     await recordWorkflowHandoffProjection(root, acceptedTasksHandoff('feature', hashTestDocument(acceptedTasks)));
+    await seedLifecycleRiskDecision(root, 'feature', 'execute');
     await writeFile(path.join(root, 'specs', 'feature', 'tasks.md'), `${acceptedTasks}\n\n<!-- repaired task context -->\n`, 'utf8');
 
     const result = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'execute', 'T1', '--branch', 'feature', '--compact-json'], { cwd: root })
@@ -1423,6 +1427,45 @@ test('CLI execute routes stale accepted tasks back to tasks close', async () => 
     assert.match(parsed.projectionRender.nextAction.command, /sdd tasks close --branch feature --json/);
     assert.deepEqual(parsed.projectionRender.allowedCommands, ['sdd tasks close --branch feature --json']);
     assert.equal(parsed.hostExecutionWorkOrder, null);
+
+    const tasksClose = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'tasks', 'close', '--branch', 'feature', '--compact-json'], { cwd: root })
+      .then((success) => ({ code: 0, stdout: success.stdout }))
+      .catch((error: { code: number; stdout: string }) => ({ code: error.code, stdout: error.stdout }));
+    const parsedTasksClose = JSON.parse(tasksClose.stdout) as { health: string; acceptedHash: string | null; closureRefs: { reasons: string[] } };
+    assert.equal(tasksClose.code, 0, parsedTasksClose.closureRefs.reasons.join('\n'));
+    assert.equal(parsedTasksClose.health, 'ready_for_execute');
+    assert.equal(parsedTasksClose.acceptedHash, hashTestDocument(await readFile(path.join(root, 'specs', 'feature', 'tasks.md'), 'utf8')));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('CLI tasks close rejects missing task review reconciliation evidence', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sdd-tasks-close-missing-review-cli-'));
+  const cliPath = path.join(process.cwd(), 'packages/cli/src/main.ts');
+  const tsxLoader = pathToFileURL(path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+  try {
+    await initProject(root);
+    await writeBranchDocs(root, 'feature', validTasksMarkdown());
+    const acceptedSpec = await readFile(path.join(root, 'specs', 'feature', 'spec.md'), 'utf8');
+    const acceptedPlan = await readFile(path.join(root, 'specs', 'feature', 'plan.md'), 'utf8');
+    await recordWorkflowHandoffProjection(root, acceptedPlanHandoff('feature', hashTestDocument(acceptedSpec), hashTestDocument(acceptedPlan)));
+    await seedLifecycleRiskDecision(root, 'feature', 'tasks');
+    const tasksPath = path.join(root, 'specs', 'feature', 'tasks.md');
+    const tasks = await readFile(tasksPath, 'utf8');
+    await writeFile(tasksPath, tasks
+      .replace('- task-review-agent verdict: approved\n', '')
+      .replace('- review_reconciliation: blocking findings resolved; review_blockers_remaining: []\n', ''), 'utf8');
+
+    const result = await execFileAsync(process.execPath, ['--import', tsxLoader, cliPath, 'tasks', 'close', '--branch', 'feature', '--compact-json'], { cwd: root })
+      .then((success) => ({ code: 0, stdout: success.stdout }))
+      .catch((error: { code: number; stdout: string }) => ({ code: error.code, stdout: error.stdout }));
+    const parsed = JSON.parse(result.stdout) as { health: string; acceptedHash: string | null; closureRefs: { reasons: string[] } };
+
+    assert.equal(result.code, 1);
+    assert.equal(parsed.health, 'rejected');
+    assert.equal(parsed.acceptedHash, null);
+    assert.match(parsed.closureRefs.reasons.join('\n'), /task-review-agent verdict and tasks-manager review reconciliation/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -2201,7 +2244,22 @@ T1 runs first and hands off to T2. T2 performs validation after T1 is implementa
 
 ## 7. Open Execution Questions
 
-No blocking execution questions before execute.
+No blocking execution questions before execute. Failure route: tasks repair, plan repair, spec/user decision, environment diagnostic, or execute repair.
+
+## 8. Tasks Close Quality Evidence
+
+- task_decomposition_sufficient: true
+- work_units_have_context: true
+- upstream_trace_complete: true
+- boundaries_and_rollback_units_defined: true
+- dependency_rationale_complete: true
+- completion_evidence_defined: true
+- validation_expected_results_defined: true
+- failure_routes_defined: true
+- task-review-agent verdict: approved
+- review_reconciliation: blocking findings resolved; review_blockers_remaining: []
+- downstream_execution_guesswork_remaining: []
+- ready_for_execute: true
 `;
 }
 
@@ -2218,6 +2276,28 @@ function acceptedTasksHandoff(branch: string, tasksHash: string): WorkflowHandof
     status: 'accepted',
     outputRefs: [{ kind: 'document', ref: `specs/${branch}/tasks.md`, hash: tasksHash }],
     requiredInputRefs: [{ kind: 'document', ref: `specs/${branch}/tasks.md`, hash: tasksHash }],
+    riskDecisionRef: { kind: 'runtime_projection', ref: `phase8_lifecycle_risk:${branch}` },
+    evidenceRefs: [],
+    openQuestions: [],
+    blockingGaps: [],
+    createdAt: now,
+    decidedAt: now
+  };
+}
+
+function acceptedPlanHandoff(branch: string, specHash: string, planHash: string): WorkflowHandoff {
+  const now = '2026-06-12T00:00:00.000Z';
+  return {
+    contract: 'sdd-workflow-handoff-v1',
+    id: `test-${branch}-plan-tasks-handoff`,
+    scope: { branch },
+    fromStage: 'plan',
+    toStage: 'tasks',
+    fromAgent: 'plan-manager',
+    toAgent: 'tasks-stage-runtime',
+    status: 'accepted',
+    outputRefs: [{ kind: 'document', ref: `specs/${branch}/plan.md`, hash: planHash }],
+    requiredInputRefs: [{ kind: 'document', ref: `specs/${branch}/spec.md`, hash: specHash }, { kind: 'document', ref: `specs/${branch}/plan.md`, hash: planHash }],
     riskDecisionRef: { kind: 'runtime_projection', ref: `phase8_lifecycle_risk:${branch}` },
     evidenceRefs: [],
     openQuestions: [],

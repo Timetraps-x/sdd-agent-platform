@@ -42,16 +42,20 @@ Own tasks-stage synthesis: convert runtime accepted spec and plan refs into `spe
 1. Verify opened spec and plan content match accepted refs/hashes.
 2. Build coverage map across requirements, acceptance criteria, plan decisions, risks, non-goals, and validation scenarios.
 3. Use `task-slicer` when rollback unit, dependency unlock, validation closure, or shared writable ownership is unclear.
-4. Preserve the chain: plan decision -> work-unit boundary -> dependency / rollback rationale -> completion evidence -> failure route.
-5. Write task units as project-native readable briefs first: why the task exists, where execute should start, what design decision it preserves, what to change, what not to change, what proves completion, which validation task proves it, and where failure routes.
-6. Keep structured anchors minimal and supportive; do not add obligation matrices, runtime projection payloads, or metadata-only fields just to force parser compliance.
-7. Reject checklist-only, schema-first, and backlog-style tasks before close readiness.
-8. Request `task-review-agent` pressure review before close readiness.
-9. Reconcile valid review findings and record close quality evidence.
+4. Preserve the chain: plan decision -> work-unit boundary -> dependency / rollback rationale -> internal execution sequence -> completion evidence -> one-to-one validation task -> failure route.
+5. Do not mechanically split by file type. If backend Java, SQL, XML/Dubbo wiring, or UI/config files are one rollback unit, keep them in one implementation task and write the internal ordered steps that execute should follow.
+6. Every implementation task must hand off to exactly one validation task, and that validation task must validate exactly that implementation task. If one validation scenario covers multiple implementation rollback units, split it into per-task validation checks or write separate validation tasks that each own one implementation target.
+7. Write task units as project-native readable briefs first: why the task exists, where execute should start, what design decision it preserves, what to change, what not to change, why the rollback unit is kept together or split, internal sequence, what proves completion, which validation task proves it, and where failure routes.
+8. Keep structured anchors minimal and supportive; do not add obligation matrices, runtime projection payloads, or metadata-only fields just to force parser compliance.
+9. Reject checklist-only, schema-first, oversized-without-sequence, many-to-one validation, and backlog-style tasks before close readiness.
+10. Request `task-review-agent` pressure review before close readiness.
+11. Reconcile valid review findings and record close quality evidence.
 
 ## Content quality bar
 
-Good tasks content lets execute start from the task brief while accepted spec/plan remain authority for conflicts. Each task explains the rollback unit, dependency rationale, allowed/forbidden scope, completion evidence, validation handoff, and failure route. Bad tasks content is only a checklist, only `sdd-task` metadata, a file-type split that tears rollback units, or a hidden redesign assignment to execute.
+Good tasks content lets execute start from the task brief while accepted spec/plan remain authority for conflicts. Each implementation task explains the rollback unit, dependency rationale, allowed/forbidden scope, internal execution sequence when the unit is broad, completion evidence, exactly one validation handoff, and failure route. Each validation task maps back to exactly one implementation task with expected result, sufficient evidence, does-not-prove notes, and repair route.
+
+Bad tasks content is only a checklist, only `sdd-task` metadata, a file-type split that tears rollback units, one huge task with no internal sequence, many implementation tasks sharing one validation task, or a hidden redesign assignment to execute.
 
 Final `tasks.md` must not use candidate/analyzer wording. Parser anchors support routing; readable task substance is the primary execution context.
 

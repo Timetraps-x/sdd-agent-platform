@@ -67,6 +67,41 @@ None yet.
   assert.deepEqual(model.tasks[0].acceptance, ['Task metadata is structured.', 'Boundary is retained.']);
 });
 
+test('parseSddTasksMarkdown stops companion sections at next major section', () => {
+  const markdown = `# Tasks
+
+## Implementation Tasks
+
+### T2: Update JSP report page
+
+\`\`\`sdd-task
+id: T2
+status: pending
+workType: implementation
+unitType: frontend
+change_surface: frontend_only
+\`\`\`
+
+#### Implementation Notes
+
+Use the renew report JSP only as a style reference.
+
+## Validation Tasks
+
+### T3: Validate JSP report page
+
+\`\`\`sdd-task
+id: T3
+status: pending
+workType: test
+\`\`\`
+`;
+  const model = parseSddTasksMarkdown(markdown, { tasksPath: 'specs/master/tasks.md', validateDependencies: false });
+
+  assert.equal(model.tasks[0].implementationNotes, 'Use the renew report JSP only as a style reference.');
+  assert.doesNotMatch(model.tasks[0].implementationNotes ?? '', /Validation Tasks/);
+});
+
 test('parseSddTasksMarkdown accepts cli-only change surface', () => {
   const markdown = `# Tasks
 

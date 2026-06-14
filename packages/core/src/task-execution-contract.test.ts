@@ -43,6 +43,41 @@ Start from FilterPanel and preserve existing API contract.
   assert.equal(workOrder.aci.readiness, 'ready');
 });
 
+test('host bound execution work order infers frontend profile from task surface without explicit lane', () => {
+  const task = parseTask(`
+### T2: Update JSP report page
+
+\`\`\`sdd-task
+id: T2
+status: pending
+workType: implementation
+unitType: frontend
+change_surface: frontend_only
+primaryWritableOwnership:
+  - emp-upms/emp-upms-server/src/main/webapp/WEB-INF/views/report/salesAnalysis.jsp
+touches:
+  - emp-upms/emp-upms-server/src/main/webapp/WEB-INF/views/report/salesAnalysis.jsp
+completionEvidence:
+  - JSP smoke evidence or concrete runtime blocker is written
+failureRoute: execute-repair
+\`\`\`
+
+#### Boundary
+
+Start from the JSP report page. Change only frontend view and permission SQL wiring surfaces.
+
+#### Acceptance
+
+- Completion evidence: browser smoke evidence confirms the page loads.
+`);
+
+  const workOrder = buildHostBoundExecutionWorkOrder({ branch: 'master', acceptedTasksRef, acceptedTasksHash: 'tasks-hash', task, generatedAt });
+
+  assert.equal(workOrder.executionSignal.primaryLane, 'frontend');
+  assert.equal(workOrder.hostExecutor.profileId, 'host-frontend-executor');
+  assert.deepEqual(workOrder.supportProfile.materialPacks, ['frontend-baseline', 'ui-accessibility-checklist']);
+});
+
 test('host bound execution work order routes incomplete task briefs back to tasks revise', () => {
   const task = parseTask(`
 ### T2: Ambiguous backend task

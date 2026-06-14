@@ -70,12 +70,12 @@ export function evaluatePlanArtifactDepth(content: string): ArtifactDepthIssue[]
 }
 
 export function evaluateTasksArtifactDepth(content: string): ArtifactDepthIssue[] {
-  const splitBasis = extractMarkdownSection(content, 'Split Basis') ?? '';
-  const implementationTasks = extractMarkdownSection(content, 'Implementation Tasks') ?? '';
-  const validationTasks = extractMarkdownSection(content, 'Validation Tasks') ?? '';
-  const dependencies = extractMarkdownSection(content, 'Task Dependencies and Handoff') ?? '';
-  const openQuestions = extractMarkdownSection(content, 'Open Execution Questions') ?? '';
-  const closeEvidence = extractMarkdownSection(content, 'Tasks Close Quality Evidence') ?? '';
+  const splitBasis = extractMarkdownSection(content, ['Split Basis', 'Task Split Basis', 'Work Unit Split Basis']) ?? '';
+  const implementationTasks = extractMarkdownSection(content, ['Implementation Tasks', 'Implementation Work Units', 'Implementation Task Units']) ?? '';
+  const validationTasks = extractMarkdownSection(content, ['Validation Tasks', 'Validation Work Units', 'Validation Task Units']) ?? '';
+  const dependencies = extractMarkdownSection(content, ['Task Dependencies and Handoff', 'Dependencies and Validation Handoff', 'Task Dependency and Validation Handoff']) ?? '';
+  const openQuestions = extractMarkdownSection(content, ['Open Execution Questions', 'Open Questions', 'Execution Questions']) ?? '';
+  const closeEvidence = extractMarkdownSection(content, ['Tasks Close Quality Evidence', 'Close Quality Evidence']) ?? '';
   const issues: ArtifactDepthIssue[] = [];
 
   if (!/why this task exists|work-unit context|plan decision|design part|must not reinterpret|risk/i.test(implementationTasks)) {
@@ -93,8 +93,8 @@ export function evaluateTasksArtifactDepth(content: string): ArtifactDepthIssue[
   if (!/failure routing|failure route|return to|plan repair|spec\/user decision|environment diagnostic|tasks repair/i.test(`${validationTasks}\n${openQuestions}`)) {
     issues.push(issue('tasks', 'tasks.failure_route.missing', 'tasks lack failure routes', 'Add failure routes to implementation task, tasks repair, plan repair, spec/user decision, or environment diagnostic.', 'blocker'));
   }
-  if (isOversizedExecutionSlice(implementationTasks) && !/execution slice|split rationale|split chain|split from|work-unit boundary|keep together|single rollback unit|sequence/i.test(`${splitBasis}\n${implementationTasks}\n${dependencies}`)) {
-    issues.push(issue('tasks', 'tasks.boundary.execution_slice_too_large', 'tasks contain an oversized execution slice without rationale', 'Split large work units or explain why they must stay together and how execute should sequence them.', 'warning'));
+  if (isOversizedExecutionSlice(implementationTasks) && !hasExecutionSliceDecision(`${splitBasis}\n${implementationTasks}\n${dependencies}`)) {
+    issues.push(issue('tasks', 'tasks.review.split_adjudication_missing', 'tasks contain a broad execution slice without recorded tasks-stage split adjudication', 'Have task-reviewer flag the slice and tasks-manager either split it or record why the rollback unit stays together with an internal execution order before close.', 'warning'));
   }
   if (/rollback unit/i.test(implementationTasks) && /parallel/i.test(dependencies) && !/rollback boundary|reverted together|shared rollback|separate rollback|rollback units? stay separate|rollback-separated/i.test(dependencies)) {
     issues.push(issue('tasks', 'tasks.boundary.rollback_unit_torn', 'tasks parallelism may tear rollback units', 'Explain rollback boundaries and why parallel tasks do not modify the same rollback unit unsafely.', 'blocker'));
@@ -183,16 +183,23 @@ function isOversizedExecutionSlice(section: string): boolean {
   return codeBlocks <= 2 && touchedAreas >= 8;
 }
 
-function extractMarkdownSection(content: string, section: string): string | null {
-  const escaped = escapeRegex(section).replace(/\s+/g, '\\s+');
-  const match = new RegExp(`^##\\s+(?:\\d+(?:\\.\\d+)*\\.?\\s+)?${escaped}\\s*$`, 'im').exec(content);
-  if (!match) {
-    return null;
+function hasExecutionSliceDecision(section: string): boolean {
+  return /execution slice|split rationale|split chain|split from|work-unit boundary|keep together|single rollback unit|sequence|internal order|ordered steps|step order|rollback unit|rollback boundary|tasks-manager|task manager|reviewed split|split decision|裁决|不拆分|保留|内部顺序|执行顺序|回滚单元/i.test(section);
+}
+
+function extractMarkdownSection(content: string, section: string | string[]): string | null {
+  for (const sectionName of Array.isArray(section) ? section : [section]) {
+    const escaped = escapeRegex(sectionName).replace(/\s+/g, '\\s+');
+    const match = new RegExp(`^##\\s+(?:\\d+(?:\\.\\d+)*\\.?\\s+)?${escaped}\\s*$`, 'im').exec(content);
+    if (!match) {
+      continue;
+    }
+    const start = match.index + match[0].length;
+    const rest = content.slice(start);
+    const next = /^##\s+/im.exec(rest);
+    return (next ? rest.slice(0, next.index) : rest).trim();
   }
-  const start = match.index + match[0].length;
-  const rest = content.slice(start);
-  const next = /^##\s+/im.exec(rest);
-  return (next ? rest.slice(0, next.index) : rest).trim();
+  return null;
 }
 
 function escapeRegex(value: string): string {

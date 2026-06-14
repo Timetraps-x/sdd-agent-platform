@@ -29,17 +29,17 @@ Content quality comes from readable task briefs. `sdd-task` blocks are routing a
 
 ## 1. Split Basis
 
-Explain how accepted `spec.md` requirements and accepted `plan.md` decisions become execution units. Use the chain: plan decision -> work-unit boundary -> dependency / rollback rationale -> completion evidence -> failure route. Preserve scope boundaries, non-goals, design decisions, rollback units, risky seams, and validation strategy without copying the full upstream documents or turning the task list into a runtime form.
+Explain how accepted `spec.md` requirements and accepted `plan.md` decisions become execution units. Use the chain: plan decision -> work-unit boundary -> dependency / rollback rationale -> internal execution sequence -> completion evidence -> one-to-one validation task -> failure route. Preserve scope boundaries, non-goals, design decisions, rollback units, risky seams, and validation strategy without copying the full upstream documents or turning the task list into a runtime form.
 
-Good: split by rollback unit, dependency unlock, and validation closure.
-Bad: split by file type or checklist count when multiple tasks would edit the same rollback unit without rationale.
+Good: split by rollback unit, dependency unlock, and validation closure. If backend Java, SQL, XML/Dubbo wiring, or UI/config must roll back together, keep it in one implementation task and write ordered internal steps.
+Bad: split by file type or checklist count when multiple tasks would edit the same rollback unit without rationale; also bad is one huge task with no internal sequence or multiple implementation tasks sharing one validation task.
 
 ## 2. Execution Order Overview
 
 | Wave | Tasks | Class | Why now | Dependency / rollback rationale |
 |---|---|---|---|---|
-| 1 | T1 | implementation | smallest safe implementation boundary | unlocks validation without tearing rollback unit |
-| 2 | T2 | validation | validates T1 after implementation evidence exists | must wait for T1 evidence |
+| 1 | T1 | implementation | smallest safe implementation boundary | preserves one rollback unit and lists internal sequence when broad |
+| 2 | T2 | validation | validates T1 after implementation evidence exists | one-to-one validation for T1 |
 
 ## 3. Implementation Tasks
 
@@ -67,9 +67,9 @@ planRefs:
   - "§7 State / Data Design"
 ```
 
-Readable task brief: explain why this task exists, where execute should start, what design decision it preserves, what to change, what not to change, what proves completion, which validation task proves it, and where failure routes.
+Readable task brief: explain why this task exists, where execute should start, what design decision it preserves, what to change, what not to change, why this rollback unit is kept together or split, what internal sequence execute should follow, what proves completion, which validation task proves it, and where failure routes.
 
-Good brief: name the accepted plan decision being implemented, the first file or surface to inspect, the allowed/forbidden scope, the validation task that proves it, and the failure route.
+Good brief: name the accepted plan decision being implemented, the first file or surface to inspect, the allowed/forbidden scope, the rollback unit, the validation task that proves it, and the failure route.
 Bad brief: `Implement backend changes` plus metadata only.
 
 Upstream trace: list the concrete requirement IDs, acceptance criteria, plan sections, design decisions, risk controls, and validation scenarios that shape this task.
@@ -78,11 +78,13 @@ Modification boundary: describe allowed files/modules/components, forbidden file
 
 Rollback unit: state the primary rollback unit, whether it is shared with other tasks, why this split does not tear the rollback boundary, and what should be reverted together.
 
+Internal execution sequence: if this task spans multiple files or layers because they are one rollback unit, list ordered steps such as API/DTO -> service -> SQL/XML wiring -> UI/config consumption. This is not permission to split the rollback unit; it is execute guidance inside the task.
+
 Dependency rationale: explain what this task unlocks, why ordering matters, whether parallel execution is safe, and what evidence proves dependencies are satisfied.
 
 Completion evidence: define observable completion and what does not count as completion. Implementation tasks should include code review and basic code sanity expectations only; full regression or acceptance evidence belongs in validation tasks.
 
-Validation handoff: T2 validates this implementation task and records expected result evidence.
+Validation handoff: exactly one validation task validates this implementation task and records expected result evidence.
 
 ## 4. Validation Tasks
 
@@ -112,6 +114,8 @@ planRefs:
 
 Validation scope: describe tests, regression, smoke, acceptance checks, manual inspection, unavailable-validation reasoning, and the upstream acceptance criteria they prove.
 
+Validation mapping: exactly one validation task validates exactly one implementation task. If one real-world scenario checks multiple rollback units, split the scenario into per-task validation checks or explain the boundary conflict before close readiness.
+
 Expected result: define the exact pass result, what evidence is enough to accept the implementation task, and what the evidence does not prove.
 
 Failure routing: describe whether failures return to implementation task, tasks boundary repair, plan repair, spec/user decision, or environment diagnostic route.
@@ -119,9 +123,9 @@ Failure routing: describe whether failures return to implementation task, tasks 
 ## 5. Task Dependencies and Handoff
 
 - T1 must complete before T2 because T2 validates observable behavior produced by T1.
-- T1 hands off validation to T2 with completion evidence, affected areas, and known non-goals.
-- T2 validates T1 and should not modify implementation scope except to report failure routing.
-- Shared rollback units, dependency unlocks, and parallelism safety must be explicit for every task relationship.
+- T1 hands off validation to exactly T2 with completion evidence, affected areas, and known non-goals.
+- T2 validates exactly T1 and should not modify implementation scope except to report failure routing.
+- Shared rollback units, broad internal sequences, dependency unlocks, and parallelism safety must be explicit for every task relationship.
 
 ## 6. Coverage Check
 
@@ -142,9 +146,13 @@ Close quality evidence is a summary, not proof. The proof must exist in readable
 - work_units_have_context: `true | false`
 - upstream_trace_complete: `true | false`
 - boundaries_and_rollback_units_defined: `true | false`
+- internal_execution_sequence_defined_for_broad_units: `true | false | not_applicable`
 - dependency_rationale_complete: `true | false`
 - completion_evidence_defined: `true | false`
+- one_to_one_validation_mapping_defined: `true | false`
 - validation_expected_results_defined: `true | false`
 - failure_routes_defined: `true | false`
+- task-review-agent verdict: `approved | changes_requested | blocked`
+- review_reconciliation: `blocking findings resolved; review_blockers_remaining: []`
 - downstream_execution_guesswork_remaining: []
 - ready_for_execute: `true | false`

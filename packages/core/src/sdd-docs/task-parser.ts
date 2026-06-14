@@ -569,7 +569,7 @@ function parseTaskCompanionSections(raw: string): { boundary: string | null; acc
 
 function sectionText(raw: string, title: string): string | null {
   const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const sectionPattern = `^\\s*####\\s+${escaped}\\s*$([\\s\\S]*?)(?=^\\s*####\\s+|^\\s*###\\s+|$(?![\\s\\S]))`;
+  const sectionPattern = `^\\s*####\\s+${escaped}\\s*$([\\s\\S]*?)(?=^\\s*####\\s+|^\\s*###\\s+|^\\s*##\\s+|$(?![\\s\\S]))`;
   const match = raw.match(new RegExp(sectionPattern, 'im'));
   const text = match?.[1]?.trim() ?? '';
   return text.length > 0 ? text : null;

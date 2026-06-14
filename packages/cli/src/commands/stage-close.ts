@@ -1,8 +1,11 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { evaluateLifecycleRiskDecisionForModel, inspectLifecycleRiskDecisionForModel, readLifecycleRiskDecisionProjection, recordLifecycleRiskDecisionProjection, type LifecycleRiskDecision } from '@sdd-agent-platform/core/risk';
 import { getSddInstructions, renderSddInstructions, type SddInstructionPayload } from '@sdd-agent-platform/core/instructions';
 import { readLifecycleActionAuthority, readLifecycleGraphAuthority, recordLifecycleGraphBundle, type LifecycleActionAuthority, type LifecycleGraphAuthority } from '@sdd-agent-platform/core/lifecycle-graph';
 import { parseSddBranch, resolveSddContext, type ContextResolverContract } from '@sdd-agent-platform/core/sdd-docs';
 import { resolveWorkflowState } from '@sdd-agent-platform/core/workflow-state';
+import { inspectWorkflowStageHandoff } from '@sdd-agent-platform/core/stage-runtime';
 type SddStage = 'spec' | 'plan' | 'tasks' | 'execute' | 'ship';
 import {
   reconcileExecuteCollaborationClosure,
@@ -346,11 +349,53 @@ async function reconcileStageClose(projectRoot: string, stage: CloseStage, decis
   if (stage === 'tasks') return reconcileTasksCollaborationClosure(projectRoot, {
     decision,
     runId,
-    outputCloseRequest: { dependencyGraphStatus: 'present', validationSignalsStatus: 'present', reviewSignal: 'present', blockingBeforeExecuteCount: 0 }
+    outputCloseRequest: await buildTasksOutputCloseRequest(projectRoot, decision.scope.branch)
   });
   const input = { decision, runId };
   if (stage === 'execute') return reconcileExecuteCollaborationClosure(projectRoot, input);
   return reconcileShipCollaborationClosure(projectRoot, input);
+}
+
+async function buildTasksOutputCloseRequest(projectRoot: string, branch: string) {
+  const content = await readOptionalText(path.join(projectRoot, 'specs', branch, 'tasks.md'));
+  const closeEvidence = content ? extractMarkdownSection(content, ['Tasks Close Quality Evidence', 'Close Quality Evidence']) ?? '' : '';
+  const reviewSignal = hasTaskReviewVerdict(closeEvidence) ? 'present' : 'missing';
+  const blockingBeforeExecuteCount = hasTaskReviewReconciliation(closeEvidence) ? 0 : 1;
+  return {
+    dependencyGraphStatus: 'present',
+    validationSignalsStatus: 'present',
+    reviewSignal,
+    blockingBeforeExecuteCount
+  };
+}
+
+async function readOptionalText(filePath: string): Promise<string | null> {
+  try {
+    return await readFile(filePath, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function extractMarkdownSection(content: string, section: string | string[]): string | null {
+  for (const sectionName of Array.isArray(section) ? section : [section]) {
+    const escaped = sectionName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const match = new RegExp(`^##\\s+(?:\\d+(?:\\.\\d+)*\\.?\\s+)?${escaped}\\s*$`, 'im').exec(content);
+    if (!match) continue;
+    const start = match.index + match[0].length;
+    const rest = content.slice(start);
+    const next = /^##\s+/im.exec(rest);
+    return (next ? rest.slice(0, next.index) : rest).trim();
+  }
+  return null;
+}
+
+function hasTaskReviewVerdict(section: string): boolean {
+  return /task-review-agent\s+(?:verdict|review)|review(?:_|\s+)signal|reviewed by task-review-agent/i.test(section);
+}
+
+function hasTaskReviewReconciliation(section: string): boolean {
+  return /review(?:_|\s+)reconciliation|tasks-manager\s+(?:review\s+)?reconciliation|tasks-manager\s+(?:resolved|adjudicated)|review findings? reconciled|blocking findings resolved|task-review-agent findings resolved/i.test(section);
 }
 
 async function refreshLifecycleGraphAfterClose(projectRoot: string, decision: LifecycleRiskDecision, result: StageCloseResult): Promise<void> {
@@ -380,7 +425,10 @@ async function ensureStageCloseLifecycleAuthority(projectRoot: string, stage: Cl
   if (!activeDecision.requiredStages.includes(stage)) {
     reasons.push(`Stage ${stage} is skipped by the active lifecycle graph; close is not a legal next action.`);
   }
-  if (action.action === 'redirect' && action.nextStage) {
+  const redirectedForRepair = action.action === 'redirect' && action.nextStage
+    ? await closeRedirectIsOwnerStageRepair(projectRoot, stage, branch, action.nextStage)
+    : false;
+  if (action.action === 'redirect' && action.nextStage && !redirectedForRepair) {
     reasons.push(`Stage ${stage} close is not the current legal lifecycle action; expected ${action.nextStage}. Run ${action.canonicalCommand ?? 'the active lifecycle command'} first.`);
   } else if (action.action === 'repair') {
     reasons.push(...action.reasons);
@@ -391,6 +439,18 @@ async function ensureStageCloseLifecycleAuthority(projectRoot: string, stage: Cl
     reasons.push(`Stage ${stage} close requires a StageWorkOrderProjection before reconciliation.`);
   }
   return { authority, reasons: uniqueStrings(reasons) };
+}
+
+async function closeRedirectIsOwnerStageRepair(projectRoot: string, stage: CloseStage, branch: string, nextStage: SddStage): Promise<boolean> {
+  if (stage !== 'tasks' || nextStage !== 'execute') {
+    return false;
+  }
+  const model = await parseSddBranch(projectRoot, branch);
+  const currentHash = model.documents.tasksHash;
+  const handoff = (await inspectWorkflowStageHandoff(projectRoot, branch)).latestHandoff;
+  const expectedRef = `specs/${branch}/tasks.md`;
+  const acceptedRef = handoff && [...handoff.requiredInputRefs, ...handoff.outputRefs].find((ref) => ref.kind === 'document' && ref.ref === expectedRef);
+  return Boolean(handoff?.fromStage === 'tasks' && handoff.toStage === 'execute' && acceptedRef?.hash && currentHash && acceptedRef.hash !== currentHash);
 }
 
 async function lifecycleDecisionForClose(projectRoot: string, stage: CloseStage, branch: string): Promise<{ decision: LifecycleRiskDecision | null; reasons: string[] }> {

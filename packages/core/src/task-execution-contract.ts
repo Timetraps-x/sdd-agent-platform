@@ -191,7 +191,7 @@ export const HOST_EXECUTOR_PROFILES: HostExecutorProfile[] = [
 
 export function buildHostBoundExecutionWorkOrder(input: HostBoundExecutionWorkOrderInput): HostBoundExecutionWorkOrder {
   const taskKind = executeTaskKind(input.task);
-  const primaryLane = scalarByNames(input.task.rawMetadata, ['executionLane', 'execution_lane', 'primaryLane', 'primary_lane']) ?? defaultPrimaryLane(taskKind);
+  const primaryLane = primaryLaneForTask(input.task, taskKind);
   const executeMode = executeModeFor(taskKind);
   const profile = selectHostExecutorProfile(taskKind, primaryLane, executeMode);
   const taskContext = taskReadableContext(input.task);
@@ -341,6 +341,27 @@ function executeModeFor(taskKind: ExecuteTaskKind): ExecuteMode {
   if (taskKind === 'investigation') return 'investigate';
   if (taskKind === 'docs') return 'document';
   return 'change';
+}
+
+function primaryLaneForTask(task: SddTask, taskKind: ExecuteTaskKind): string {
+  return scalarByNames(task.rawMetadata, ['executionLane', 'execution_lane', 'primaryLane', 'primary_lane'])
+    ?? laneFromTaskSurface(task)
+    ?? defaultPrimaryLane(taskKind);
+}
+
+function laneFromTaskSurface(task: SddTask): string | null {
+  const unitType = task.unitType?.toLowerCase() ?? '';
+  if (['frontend', 'ui', 'ui-design'].includes(unitType)) return 'frontend';
+  if (['backend', 'api', 'service', 'core'].includes(unitType)) return 'backend';
+  if (['database', 'db', 'data'].includes(unitType)) return 'database';
+  if (task.changeSurface === 'frontend_only') return 'frontend';
+  if (task.changeSurface === 'backend_only' || task.changeSurface === 'cli_only') return 'backend';
+  if (task.changeSurface === 'docs_only') return 'docs';
+  if (task.changeSurface === 'config_only') return 'backend';
+  const surfaces = [...task.affectedFiles, ...task.fileOwnership].join('\n');
+  if (/\.(?:jsp|vue|tsx|jsx|css|scss|less)\b|\/webapp\/|\\webapp\\|frontend|ui|views?\b/i.test(surfaces)) return 'frontend';
+  if (/\.(?:sql)\b|mapper\s+xml|database|db\b/i.test(surfaces)) return 'database';
+  return null;
 }
 
 function defaultPrimaryLane(taskKind: ExecuteTaskKind): string {

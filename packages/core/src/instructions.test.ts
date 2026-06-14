@@ -54,6 +54,10 @@ test('instructions API returns stable JSON contract payloads', () => {
   assert.equal(tasksPayload.nextSteps.some((step) => /failure route/.test(step)), true);
   assert.equal(tasksPayload.nextSteps.some((step) => /readable execute context over schema-first metadata/.test(step)), true);
   assert.equal(tasksPayload.nextSteps.some((step) => /minimal structured anchors/.test(step)), true);
+  assert.equal(tasksPayload.nextSteps.some((step) => /internal execution sequence/.test(step)), true);
+  assert.equal(tasksPayload.nextSteps.some((step) => /one-to-one validation task/.test(step)), true);
+  assert.equal(tasksPayload.nextSteps.some((step) => /Do not mechanically split by file type/.test(step)), true);
+  assert.equal(tasksPayload.nextSteps.some((step) => /many-to-one validation/.test(step)), true);
   assert.equal(tasksPayload.requiredCommands.includes('sdd tasks close --branch <branch> --json'), true);
   assert.equal(tasksPayload.requiredCommands.includes('sdd tasks format'), true);
   assert.equal(tasksPayload.forbiddenSideEffects.includes('silently advance to execute'), true);
